@@ -1,6 +1,6 @@
 // src/components/pages/LoginPage.tsx
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { GOOGLE_SIGN_IN_CONFIGURED } from "../../config";
 import { useAuth, type Role } from "../../contexts/AuthContext";
@@ -94,6 +94,7 @@ const linkButtonStyle = {
 // restyles the page into the dark split-screen layout.
 const LoginPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login, register, loginWithGoogle } = useAuth();
 
   const [mode, setMode] = useState<Mode>("login");
@@ -107,8 +108,18 @@ const LoginPage = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const goToDashboard = (role?: Role) =>
-    navigate(role === "STUDENT" ? "/" : "/admin-signs", { replace: true });
+  const goToDashboard = (role?: Role) => {
+    const destination = location.state as {
+      from?: { pathname?: string; search?: string; hash?: string };
+    } | null;
+    const redirect = destination?.from;
+    navigate(
+      redirect?.pathname
+        ? `${redirect.pathname}${redirect.search ?? ""}${redirect.hash ?? ""}`
+        : role === "STUDENT" ? "/" : "/admin-signs",
+      { replace: true },
+    );
+  };
 
   const switchMode = (nextMode: Mode) => {
     setMode(nextMode);

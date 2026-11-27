@@ -22,13 +22,19 @@ Requirements: Node.js 22 and npm.
    npm run dev
    ```
 
-The Vite development server runs on port 5173 and proxies API calls to the Express API on port 3001. Local file storage is used when S3-compatible storage variables are not configured.
+You can also start both services with `npm run dev --prefix sign-language-server`. Either command opens the Vite frontend in your browser. The frontend runs on port 5173 and proxies API calls to the Express API on port 3001. Local file storage is used when S3-compatible storage variables are not configured.
 
 ## Shared sign entries
 
 Gesture recordings and uploaded sign assets share a canonical `Gesture` entry. Uploaded files are stored as `SignAsset` rows linked to that entry, so the same label, aliases, and translations are available to webcam recognition, speech lookup, and translation. Admins and teachers can enter translations as a JSON object keyed by language (for example `{"Tagalog":"pula","Cebuano":"pula"}`) and comma-separated spoken aliases when uploading a sign. Speech-to-sign labels use the selected language's registered translation (so “pula” can display as “red” when English is selected). Admins and teachers can replace an image asset from the Sign Library by taking a new camera photo; this updates the existing asset and keeps its label and translations. Browser caches keep the sign library and recent translations available for repeat lookups and temporary offline use.
 
 Image uploads are resized to at most 512×512 and encoded as WebP or JPEG before upload. Speech lookup checks the registered label, aliases, and translations, including fuzzy single-word matches. Webcam gesture output requires at least 80% confidence and a stable 500 ms detection; repeated translated speech is cooled down for 2.5 seconds while changed gestures can speak immediately.
+
+Admins can add, rename, and delete custom gesture categories (such as colors, letters, and greetings) from Sign Management, then assign categories to registered words. The same page lets admins create editable combined phrases from two or more registered gesture words, such as `good` followed by `morning`. Combined phrases are not added as recognition gestures; when their ordered component signs are recognized, the configured sentence is used. Apply the `9z_gesture_categories_and_phrases` Prisma migration before using categories or combined phrases.
+
+## FSL classrooms
+
+Teachers with an approved teacher account can create classrooms, add registered students by their student ID, or share a class join code. Opening an invite link shows the class details, and students must explicitly accept before joining. Teachers can remove a student from a class, delete classrooms and activities, and copy a code without the full URL. Teachers can start from greetings, classroom, or everyday-needs presets, choose trained FSL gestures, schedule an in-app release, and optionally set a due date. Students only see activities after release and can track completion with an accessible progress bar; overdue work is clearly labeled. Progress is recorded by the server after several spaced, confident camera recognitions, rather than a client request naming a gesture; this deters simple progress spoofing but is not a substitute for live proctoring. Apply the `7_fsl_classrooms`, `8_scheduled_practice_verification`, and `9_activity_deadlines` Prisma migrations before using these features.
 
 ## Browser landmark recognition and dataset imports
 

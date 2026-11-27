@@ -9,6 +9,7 @@ interface TopNavbarProps {
   mode: Mode;
   onModeChange: (mode: Mode) => void;
   userRole?: string;
+  practiceMode?: boolean;
 }
 const TopNavbar: React.FC<TopNavbarProps> = ({
   activeLang,
@@ -19,6 +20,7 @@ const TopNavbar: React.FC<TopNavbarProps> = ({
   mode,
   onModeChange,
   userRole,
+  practiceMode = false,
 }) => {
   return (
     <header className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4 gap-3">
@@ -27,38 +29,40 @@ const TopNavbar: React.FC<TopNavbarProps> = ({
           className="h5 h-md-4 fw-bold m-0"
           style={{ color: "var(--pearl-text, #1f2937)" }}
         >
-          Live Recognition
+          {practiceMode ? "Practice Camera" : "Live Recognition"}
         </h2>
 
-        <p
-          className="small m-0 d-flex flex-wrap align-items-center gap-2"
-          style={{ color: "var(--pearl-text-muted, #6b7280)" }}
-        >
-          <span>
-            Optimized for{" "}
-            <span
-              className="fw-bold"
-              style={{ color: "var(--pastel-periwinkle-deep, #7fa0e8)" }}
-            >
-              {activeLang}
-            </span>
-          </span>
-
-          <span
-            style={{
-              fontSize: "10px",
-              fontWeight: 700,
-              background: "rgba(169,193,242,0.35)",
-              border: "1px solid rgba(127,160,232,0.5)",
-              color: "#3f5a94",
-              padding: "1px 8px",
-              borderRadius: "20px",
-              whiteSpace: "nowrap",
-            }}
+        {!practiceMode && (
+          <p
+            className="small m-0 d-flex flex-wrap align-items-center gap-2"
+            style={{ color: "var(--pearl-text-muted, #6b7280)" }}
           >
-            🤖 AI
-          </span>
-        </p>
+            <span>
+              Optimized for{" "}
+              <span
+                className="fw-bold"
+                style={{ color: "var(--pastel-periwinkle-deep, #7fa0e8)" }}
+              >
+                {activeLang}
+              </span>
+            </span>
+
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                background: "rgba(169,193,242,0.35)",
+                border: "1px solid rgba(127,160,232,0.5)",
+                color: "#3f5a94",
+                padding: "1px 8px",
+                borderRadius: "20px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              🤖 AI
+            </span>
+          </p>
+        )}
       </div>
 
       {}
@@ -72,67 +76,69 @@ const TopNavbar: React.FC<TopNavbarProps> = ({
         }}
       >
         {}
-        <div
-          className="d-flex"
-          style={{
-            background: "var(--pearl-surface, #fff)",
-            borderRadius: "999px",
-            padding: "5px",
-            border: "1px solid var(--pearl-border, rgba(15,23,42,0.09))",
-            width: "min(100%, 300px)",
-            minHeight: 54,
-            justifyContent: "space-between",
-            boxShadow: "0 2px 6px rgba(15,23,42,0.05)",
-          }}
-        >
-          <button
-            onClick={() => onModeChange("gesture")}
+        {!practiceMode && (
+          <div
+            className="d-flex"
             style={{
-              flex: 1,
-              padding: "10px 18px",
+              background: "var(--pearl-surface, #fff)",
               borderRadius: "999px",
-              border: "none",
-              fontSize: "14px",
-              fontWeight: 700,
-              cursor: "pointer",
-              background:
-                mode === "gesture" ? "var(--pastel-periwinkle, #a9c1f2)" : "transparent",
-              color:
-                mode === "gesture"
-                  ? "var(--pastel-text-on-pastel, #1f2937)"
-                  : "var(--pearl-text-muted, #6b7280)",
-              transition: "all 0.2s ease",
-              minHeight: 44,
+              padding: "5px",
+              border: "1px solid var(--pearl-border, rgba(15,23,42,0.09))",
+              width: "min(100%, 300px)",
+              minHeight: 54,
+              justifyContent: "space-between",
+              boxShadow: "0 2px 6px rgba(15,23,42,0.05)",
             }}
           >
-            ✋ Gesture to Text
-          </button>
+            <button
+              onClick={() => onModeChange("gesture")}
+              style={{
+                flex: 1,
+                padding: "10px 18px",
+                borderRadius: "999px",
+                border: "none",
+                fontSize: "14px",
+                fontWeight: 700,
+                cursor: "pointer",
+                background:
+                  mode === "gesture" ? "var(--pastel-periwinkle, #a9c1f2)" : "transparent",
+                color:
+                  mode === "gesture"
+                    ? "var(--pastel-text-on-pastel, #1f2937)"
+                    : "var(--pearl-text-muted, #6b7280)",
+                transition: "all 0.2s ease",
+                minHeight: 44,
+              }}
+            >
+              ✋ Gesture to Text
+            </button>
 
-          <button
-            onClick={() => onModeChange("speech")}
-            style={{
-              flex: 1,
-              padding: "10px 18px",
-              borderRadius: "999px",
-              border: "none",
-              fontSize: "14px",
-              fontWeight: 700,
-              cursor: "pointer",
-              background:
-                mode === "speech" ? "var(--pastel-lavender, #d3c2f7)" : "transparent",
-              color:
-                mode === "speech"
-                  ? "var(--pastel-text-on-pastel, #1f2937)"
-                  : "var(--pearl-text-muted, #6b7280)",
-              transition: "all 0.2s ease",
-              minHeight: 44,
-            }}
-          >
-            🎤 Speech to Gesture
-          </button>
-        </div>
+            <button
+              onClick={() => onModeChange("speech")}
+              style={{
+                flex: 1,
+                padding: "10px 18px",
+                borderRadius: "999px",
+                border: "none",
+                fontSize: "14px",
+                fontWeight: 700,
+                cursor: "pointer",
+                background:
+                  mode === "speech" ? "var(--pastel-lavender, #d3c2f7)" : "transparent",
+                color:
+                  mode === "speech"
+                    ? "var(--pastel-text-on-pastel, #1f2937)"
+                    : "var(--pearl-text-muted, #6b7280)",
+                transition: "all 0.2s ease",
+                minHeight: 44,
+              }}
+            >
+              🎤 Speech to Gesture
+            </button>
+          </div>
+        )}
 
-        {(userRole === "ADMIN" || userRole === "TEACHER") && (
+        {!practiceMode && (userRole === "ADMIN" || userRole === "TEACHER") && (
           <button
             className="btn"
             onClick={onShowLibrary}
@@ -152,25 +158,27 @@ const TopNavbar: React.FC<TopNavbarProps> = ({
         )}
 
         {}
-        <button
-          className="btn"
-          onClick={onShowHistory}
-          style={{
-            background: "var(--pearl-surface-muted, #fbf9f5)",
-            color: "var(--pearl-text, #1f2937)",
-            border: "1px solid var(--pearl-border, rgba(15,23,42,0.09))",
-            borderRadius: 14,
-            minHeight: 46,
-            padding: "10px 18px",
-            fontSize: 14,
-            fontWeight: 700,
-          }}
-        >
-          HISTORY
-        </button>
+        {!practiceMode && (
+          <button
+            className="btn"
+            onClick={onShowHistory}
+            style={{
+              background: "var(--pearl-surface-muted, #fbf9f5)",
+              color: "var(--pearl-text, #1f2937)",
+              border: "1px solid var(--pearl-border, rgba(15,23,42,0.09))",
+              borderRadius: 14,
+              minHeight: 46,
+              padding: "10px 18px",
+              fontSize: 14,
+              fontWeight: 700,
+            }}
+          >
+            HISTORY
+          </button>
+        )}
 
         {}
-        {mode === "gesture" && (
+        {(practiceMode || mode === "gesture") && (
           <button
             onClick={onToggleCapture}
             className="btn"

@@ -4,6 +4,14 @@ export interface RecognitionAlternative {
   word: string;
   confidence: number;
 }
+export interface PracticeRecognitionProgress {
+  verified: boolean;
+  gestureId: number;
+  completed: number;
+  total: number;
+  progress: number;
+  observationsRemaining: number;
+}
 export interface RecognitionResult {
   recognized: boolean;
   word: string | null;
@@ -20,6 +28,7 @@ export interface RecognitionResult {
   // reached a component — VideoViewport needs it to tell "still deciding"
   // apart from "confidently doesn't know this sign".
   reason?: string;
+  practiceProgress?: PracticeRecognitionProgress;
 }
 export interface RecognitionRequest {
   features?: any;
@@ -33,6 +42,7 @@ export interface RecognitionRequest {
   // undefined otherwise and recognition falls back to DTW/frame scoring,
   // same as before this field existed.
   handCropImage?: string;
+  activityId?: number;
 }
 const emptyResult: RecognitionResult = {
   recognized: false,
@@ -58,6 +68,7 @@ export async function recognize(
         language: request.language,
         gestureType: request.gestureType ?? "dynamic",
         handCropImage: request.handCropImage,
+        activityId: request.activityId,
       },
       {
         timeout: 15000,
@@ -75,6 +86,7 @@ export async function recognize(
       trainingWord: data?.trainingWord,
       samplesNeeded: data?.samplesNeeded,
       processingTime,
+      practiceProgress: data?.practiceProgress,
     };
   } catch (error: any) {
     if (error?.status === 429) {

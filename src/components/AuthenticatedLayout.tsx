@@ -19,6 +19,7 @@ const AuthenticatedLayout = ({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
   const canManageSigns = user?.role === "ADMIN" || user?.role === "TEACHER";
+  const canUseClassroom = user?.role === "TEACHER" || user?.role === "STUDENT";
   const isAdmin = user?.role === "ADMIN";
 
   useEffect(() => {
@@ -103,6 +104,18 @@ const AuthenticatedLayout = ({
             >
               <span aria-hidden="true">▤</span>
               <span>Sign management</span>
+            </NavLink>
+          )}
+          {canUseClassroom && (
+            <NavLink
+              to="/classroom"
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) =>
+                `authenticated-layout__link${isActive ? " is-active" : ""}`
+              }
+            >
+              <span aria-hidden="true">▣</span>
+              <span>FSL classroom</span>
             </NavLink>
           )}
           {isAdmin && (

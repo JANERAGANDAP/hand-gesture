@@ -20,18 +20,47 @@ model Gesture {
   word         String
   wordKey      String       @unique
   language     String       @default("English")
+  categoryId   Int?
   translations Json         @default("{}")
   aliases      String[]     @default([])
   landmarks    Json?
   isActive     Boolean      @default(true)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+  category     GestureCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   samples      SignGesture[]
   assets       SignAsset[]
+  activities   ActivityGesture[]
+  practiceAttempts PracticeAttempt[]
+  practiceVerifications PracticeVerification[]
 
   @@index([word])
   @@index([language])
   @@index([isActive])
+  @@index([categoryId])
+}
+
+model GestureCategory {
+  id        Int             @id @default(autoincrement())
+  name      String          @unique
+  gestures  Gesture[]
+  phrases   GesturePhrase[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+}
+
+model GesturePhrase {
+  id         Int              @id @default(autoincrement())
+  name       String
+  output     String
+  steps      String[]
+  categoryId Int?
+  category   GestureCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([name])
 }
 
 model SignGesture {
@@ -124,8 +153,89 @@ model User {
   role       Role     @default(STUDENT)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+  classrooms Classroom[] @relation("ClassroomTeacher")
+  enrollments ClassEnrollment[] @relation("ClassroomStudent")
+  practiceAttempts PracticeAttempt[]
+  practiceVerifications PracticeVerification[]
 
   @@index([role])
+}
+
+model Classroom {
+  id        Int               @id @default(autoincrement())
+  name      String
+  joinCode  String            @unique
+  teacherId Int
+  teacher   User              @relation("ClassroomTeacher", fields: [teacherId], references: [id], onDelete: Cascade)
+  students  ClassEnrollment[]
+  activities LearningActivity[]
+  createdAt DateTime          @default(now())
+
+  @@index([teacherId])
+}
+
+model ClassEnrollment {
+  classroomId Int
+  studentId   Int
+  classroom   Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  student     User      @relation("ClassroomStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  joinedAt    DateTime  @default(now())
+
+  @@id([classroomId, studentId])
+  @@index([studentId])
+}
+
+model LearningActivity {
+  id          Int               @id @default(autoincrement())
+  classroomId Int
+  title       String
+  classroom   Classroom         @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  gestures    ActivityGesture[]
+  attempts    PracticeAttempt[]
+  verifications PracticeVerification[]
+  availableAt DateTime          @default(now())
+  dueAt       DateTime?
+  createdAt   DateTime          @default(now())
+
+  @@index([classroomId])
+}
+
+model ActivityGesture {
+  activityId Int
+  gestureId  Int
+  activity   LearningActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  gesture    Gesture          @relation(fields: [gestureId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, gestureId])
+  @@index([gestureId])
+}
+
+model PracticeAttempt {
+  activityId Int
+  studentId  Int
+  gestureId  Int
+  completedAt DateTime        @default(now())
+  activity   LearningActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student    User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  gesture    Gesture          @relation(fields: [gestureId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, studentId, gestureId])
+  @@index([studentId])
+}
+
+model PracticeVerification {
+  activityId       Int
+  studentId        Int
+  gestureId        Int
+  observedFrames   Int              @default(1)
+  firstObservedAt  DateTime         @default(now())
+  lastObservedAt   DateTime         @default(now())
+  activity         LearningActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  student          User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  gesture          Gesture          @relation(fields: [gestureId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, studentId, gestureId])
+  @@index([studentId])
 }
 
 model TeacherInvite {

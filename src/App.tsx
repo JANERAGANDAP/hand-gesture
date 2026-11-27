@@ -2,6 +2,8 @@ import GestureDisplay from "./components/Gesture/GestureDisplay";
 import AdminSigns from "./components/pages/AdminSigns";
 import UsersPage from "./components/pages/UsersPage";
 import LoginPage from "./components/pages/LoginPage";
+import ClassroomPage from "./components/pages/ClassroomPage";
+import ActivityPractice from "./components/pages/ActivityPractice";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AuthenticatedLayout from "./components/AuthenticatedLayout";
 import "bootstrap/dist/css/bootstrap.min.css";
@@ -29,6 +31,33 @@ function App() {
         />
 
         <Route path="/login" element={<LoginPage />} />
+
+        <Route
+          path="/classroom"
+          element={
+            <ProtectedRoute roles={["TEACHER", "STUDENT"]}>
+              <AuthenticatedLayout
+                activeLanguage={activeLanguage}
+                onLanguageChange={setActiveLanguage}
+              >
+                <ClassroomPage />
+              </AuthenticatedLayout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/activities/:activityId"
+          element={
+            <ProtectedRoute roles={["STUDENT"]}>
+              <AuthenticatedLayout
+                activeLanguage={activeLanguage}
+                onLanguageChange={setActiveLanguage}
+              >
+                <ActivityPractice activeLanguage={activeLanguage} />
+              </AuthenticatedLayout>
+            </ProtectedRoute>
+          }
+        />
 
         <Route
           path="/admin-signs"

@@ -2,10 +2,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { buildSmartSentence } from "../../utils/sentenceBuilder";
+import { composeGesturePhrase } from "../../utils/phraseMatcher";
+import { getGesturePhrases } from "../../services/catalogApi";
+import type { GesturePhrase } from "../../services/catalogApi";
 import { RECOGNITION_UI_CONFIG } from "../../config/recognitionConfig";
 import { GestureStabilityTracker } from "../../utils/gestureStability";
 import { extractFeatures } from "../../utils/featureExtractor";
-import { recognize } from "../../services/recognitionApi";
+import {
+  recognize,
+  type PracticeRecognitionProgress,
+} from "../../services/recognitionApi";
 import { loadHolisticScript } from "../../utils/holisticLoader";
 import { drawSkeleton } from "../../utils/drawSkeleton";
 declare const Camera: any;
@@ -26,12 +32,16 @@ interface VideoViewportProps {
   isCapturing: boolean;
   onGestureDetected?: (gestureName: string, language: string) => void;
   onWordDetected?: (gestureName: string, language: string) => void;
+  practiceActivityId?: number;
+  onPracticeProgress?: (progress: PracticeRecognitionProgress) => void;
 }
 const VideoViewport: React.FC<VideoViewportProps> = ({
   language,
   isCapturing,
   onGestureDetected,
   onWordDetected,
+  practiceActivityId,
+  onPracticeProgress,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -69,6 +79,7 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
     setModelStatus("loading");
   }, [modelRetryKey]);
   const [sentence, setSentence] = useState<string[]>([]);
+  const phraseDefinitionsRef = useRef<GesturePhrase[]>([]);
   const [confidence, setConfidence] = useState<number>(0);
   const [handVisible, setHandVisible] = useState(false);
   const handVisibleRef = useRef(false);
@@ -76,6 +87,7 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
   const { showToast } = useToast();
   const onGestureDetectedRef = useRef(onGestureDetected);
   const onWordDetectedRef = useRef(onWordDetected);
+  const onPracticeProgressRef = useRef(onPracticeProgress);
   const showToastRef = useRef(showToast);
   useEffect(() => {
     onGestureDetectedRef.current = onGestureDetected;
@@ -84,8 +96,30 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
     onWordDetectedRef.current = onWordDetected;
   }, [onWordDetected]);
   useEffect(() => {
+    onPracticeProgressRef.current = onPracticeProgress;
+  }, [onPracticeProgress]);
+  useEffect(() => {
     showToastRef.current = showToast;
   }, [showToast]);
+  useEffect(() => {
+    let active = true;
+    void getGesturePhrases()
+      .then((phrases) => {
+        if (active) phraseDefinitionsRef.current = phrases;
+      })
+      .catch((error: unknown) => {
+        console.error("Could not load combined gesture phrases:", error);
+        if (active) {
+          showToastRef.current(
+            "Could not load combined phrases. You can still compose sentences from individual gestures.",
+            "error",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     if (!isCapturing) {
       handVisibleRef.current = false;
@@ -147,6 +181,9 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
       }
       if (stopped) return;
       const handleRecognitionResult = (result: any) => {
+        if (result?.practiceProgress) {
+          onPracticeProgressRef.current?.(result.practiceProgress);
+        }
         const rawConfidence = Number(result?.confidence ?? 0);
         setConfidence(Math.round(normalizeConfidence(rawConfidence) * 100));
         if (result?.warning === "rate_limited") {
@@ -312,6 +349,7 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
           void recognize({
             features,
             sequence: recordedFrames.slice(-28),
+            activityId: practiceActivityId,
           })
             .then((result) => {
               if (!stopped) handleRecognitionResult(result);
@@ -389,11 +427,15 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
       cam?.stop();
       holistic?.close();
     };
-  }, [isCapturing, modelRetryKey]);
+  }, [isCapturing, modelRetryKey, practiceActivityId]);
   const speakSentence = () => {
     if (sentenceBufferRef.current.length === 0) return;
     onGestureDetectedRef.current?.(
-      buildSmartSentence(sentenceBufferRef.current),
+      composeGesturePhrase(
+        sentenceBufferRef.current,
+        phraseDefinitionsRef.current,
+        buildSmartSentence,
+      ),
       languageRef.current,
     );
     sentenceBufferRef.current = [];

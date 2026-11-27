@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth, type Role } from "../contexts/AuthContext";
 
 interface ProtectedRouteProps {
@@ -9,10 +9,11 @@ interface ProtectedRouteProps {
 
 const ProtectedRoute = ({ roles, children }: ProtectedRouteProps) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) return null;
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
   if (!roles.includes(user.role)) return <Navigate to="/" replace />;
 
   return children;

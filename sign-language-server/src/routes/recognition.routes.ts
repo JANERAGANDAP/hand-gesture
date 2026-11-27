@@ -1,7 +1,12 @@
 // sign-language-server/src/routes/recognition.routes.ts
 import { Router } from "express";
-import { authenticate } from "../middleware/auth.middleware";
+import { authenticate, AuthedRequest } from "../middleware/auth.middleware";
 import prisma from "../config/prisma";
+import { normalizeGestureKey } from "../utils/gestureRegistry";
+import {
+  isPracticeObservationVerified,
+  nextVerificationObservation,
+} from "../lib/practiceVerification";
 import {
   buildAllWordStats,
   buildGlobalStats,
@@ -124,7 +129,7 @@ async function getWordStats(): Promise<{
     statsMs: Date.now() - statsStart,
   };
 }
-router.post("/", authenticate, recognitionLimiter, async (req, res) => {
+router.post("/", authenticate, recognitionLimiter, async (req: AuthedRequest, res) => {
   const requestStart = Date.now();
   function sendResult(
     payload: Record<string, any>,
@@ -151,6 +156,39 @@ router.post("/", authenticate, recognitionLimiter, async (req, res) => {
     // contract; dropping it from the frontend payload is a separate,
     // low-priority cleanup (smaller request body), not a correctness fix.
     const { features, sequence, handCropImage: _handCropImage } = req.body;
+    let practiceActivity: {
+      id: number;
+      gestures: {
+        gesture: { id: number; word: string; aliases: string[] };
+      }[];
+    } | null = null;
+    const rawActivityId: unknown = req.body?.activityId;
+    if (rawActivityId !== undefined && rawActivityId !== null) {
+      const activityId = Number(rawActivityId);
+      if (
+        req.user?.role !== "STUDENT" ||
+        typeof req.user.id !== "number" ||
+        !Number.isSafeInteger(activityId) ||
+        activityId < 1
+      ) {
+        return res.status(400).json({ recognized: false, error: "Invalid practice activity" });
+      }
+      practiceActivity = await prisma.learningActivity.findFirst({
+        where: {
+          id: activityId,
+          availableAt: { lte: new Date() },
+          classroom: { students: { some: { studentId: req.user.id } } },
+        },
+        include: {
+          gestures: {
+            include: { gesture: { select: { id: true, word: true, aliases: true } } },
+          },
+        },
+      });
+      if (!practiceActivity) {
+        return res.status(403).json({ recognized: false, error: "Practice activity is unavailable" });
+      }
+    }
     if (!features) {
       return sendResult({
         recognized: false,
@@ -355,12 +393,83 @@ router.post("/", authenticate, recognitionLimiter, async (req, res) => {
         Date.now() - scoringStart,
       );
     }
+    let practiceProgress: {
+      verified: boolean;
+      gestureId: number;
+      completed: number;
+      total: number;
+      progress: number;
+      observationsRemaining: number;
+    } | undefined;
+    if (practiceActivity && typeof req.user?.id === "number") {
+      const target = practiceActivity.gestures.find(({ gesture }) =>
+        [gesture.word, ...gesture.aliases].some(
+          (label) => normalizeGestureKey(label) === normalizeGestureKey(best.word),
+        ),
+      );
+      if (target) {
+        const studentId = req.user.id;
+        const attemptKey = {
+          activityId_studentId_gestureId: {
+            activityId: practiceActivity.id,
+            studentId,
+            gestureId: target.gesture.id,
+          },
+        };
+        let verified = Boolean(
+          await prisma.practiceAttempt.findUnique({ where: attemptKey }),
+        );
+        if (!verified) {
+          const now = new Date();
+          const previous = await prisma.practiceVerification.findUnique({
+            where: attemptKey,
+          });
+          const observation = nextVerificationObservation(previous, now);
+          await prisma.practiceVerification.upsert({
+            where: attemptKey,
+            create: {
+              activityId: practiceActivity.id,
+              studentId,
+              gestureId: target.gesture.id,
+              ...observation,
+            },
+            update: observation,
+          });
+          verified = isPracticeObservationVerified(observation);
+          if (verified) {
+            await prisma.practiceAttempt.upsert({
+              where: attemptKey,
+              create: {
+                activityId: practiceActivity.id,
+                studentId,
+                gestureId: target.gesture.id,
+              },
+              update: {},
+            });
+            await prisma.practiceVerification.delete({ where: attemptKey });
+          }
+        }
+        const total = practiceActivity.gestures.length;
+        const completed = await prisma.practiceAttempt.count({
+          where: { activityId: practiceActivity.id, studentId },
+        });
+        practiceProgress = {
+          verified,
+          gestureId: target.gesture.id,
+          completed,
+          total,
+          progress: total ? Math.round((completed / total) * 100) : 0,
+          observationsRemaining: verified ? 0 : 1,
+        };
+      }
+    }
     return sendResult(
       {
         recognized: true,
         word: best.word,
         confidence,
         score: best.distance,
+        practiceProgress,
         alternatives: ranked.slice(1, 4).map((c) => ({
           word: c.word,
           confidence: distanceToConfidence(

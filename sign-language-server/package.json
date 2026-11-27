@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "dev": "ts-node-dev --respawn src/server.ts",
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:client --prefix ..\"",
+    "dev:api": "ts-node-dev --respawn src/server.ts",
     "build": "npm run prisma:generate && tsc",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",

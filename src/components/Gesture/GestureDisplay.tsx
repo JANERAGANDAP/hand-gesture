@@ -13,6 +13,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../contexts/ToastContext";
 import { translateText } from "../../services/api";
 import { warmRecognition } from "../../services/recognitionApi";
+import type { PracticeRecognitionProgress } from "../../services/recognitionApi";
 import { RECOGNITION_UI_CONFIG } from "../../config/recognitionConfig";
 import { shouldSpeakGesture } from "../../utils/gestureStability";
 import { HAND_LANDMARKER_RESTART_KEY } from "../../utils/holisticLoader";
@@ -21,9 +22,15 @@ import type { Language } from "../../types/language";
 type Mode = "gesture" | "speech";
 interface GestureDisplayProps {
   activeLanguage: Language;
+  practiceActivityId?: number;
+  onPracticeProgress?: (progress: PracticeRecognitionProgress) => void;
 }
 
-const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
+const GestureDisplay: React.FC<GestureDisplayProps> = ({
+  activeLanguage,
+  practiceActivityId,
+  onPracticeProgress,
+}) => {
   const [isCapturing, setIsCapturing] = useState(() => {
     try {
       const shouldResume =
@@ -53,6 +60,7 @@ const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
   } | null>(null);
   const translatedText =
     translationResult?.language === activeLanguage ? translationResult.text : "";
+  const isPractice = practiceActivityId !== undefined;
   const [speechTranslationVersion, setSpeechTranslationVersion] = useState(0);
   const [guideOpen, setGuideOpen] = useState(true);
   const { showToast } = useToast();
@@ -236,9 +244,12 @@ const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
     addHistory(text, activeLang, "speech");
   };
   return (
-    <div className="gesture-display-page" style={styles.page}>
-      <div style={styles.mainContainer}>
-        <main style={styles.mainContent}>
+    <div
+      className={`gesture-display-page${isPractice ? " gesture-display-page--practice" : ""}`}
+      style={isPractice ? { ...styles.page, minHeight: "auto", background: "transparent" } : styles.page}
+    >
+      <div style={isPractice ? { ...styles.mainContainer, minHeight: "auto" } : styles.mainContainer}>
+        <main style={isPractice ? { ...styles.mainContent, padding: 0 } : styles.mainContent}>
           <TopNavbar
             activeLang={activeLang}
             isCapturing={isCapturing}
@@ -248,9 +259,16 @@ const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
             mode={mode}
             onModeChange={handleModeSwitch}
             userRole={user?.role}
+            practiceMode={isPractice}
           />
 
-          <div style={styles.contentArea}>
+          <div
+            style={
+              isPractice
+                ? { ...styles.contentArea, justifyContent: "flex-start", gap: "12px" }
+                : styles.contentArea
+            }
+          >
             {mode === "gesture" ? (
               <>
                 <VideoViewport
@@ -258,6 +276,8 @@ const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
                   isCapturing={isCapturing}
                   onGestureDetected={handleGestureDetected}
                   onWordDetected={handleGestureWordDetected}
+                  practiceActivityId={practiceActivityId}
+                  onPracticeProgress={onPracticeProgress}
                 />
 
                 <TranscriptionCard
@@ -288,11 +308,12 @@ const GestureDisplay: React.FC<GestureDisplayProps> = ({ activeLanguage }) => {
           </div>
         </main>
 
-        {/* Sign Guide Panel — right side */}
-        <SignGuidePanel
-          isOpen={guideOpen}
-          onToggle={() => setGuideOpen((o) => !o)}
-        />
+        {user?.role !== "STUDENT" && (
+          <SignGuidePanel
+            isOpen={guideOpen}
+            onToggle={() => setGuideOpen((o) => !o)}
+          />
+        )}
       </div>
 
       {showHistory && (

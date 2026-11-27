@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"vite\" \"npm run dev --prefix sign-language-server\"",
+    "dev": "npm run dev --prefix sign-language-server",
+    "dev:client": "vite",
     "build": "npm run build --prefix sign-language-server && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",

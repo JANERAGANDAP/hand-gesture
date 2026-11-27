@@ -5,6 +5,7 @@ import SignLibraryModal from "../Gesture/SignLibraryModal";
 import { API_ROOT } from "../../config";
 import { authHeaders, invalidateSignLibraryCache } from "../../services/api";
 import { useAuth } from "../../contexts/AuthContext";
+import GestureCatalogManager from "./GestureCatalogManager";
 
 interface FlaggedWord {
   id: number;
@@ -250,6 +251,8 @@ const AdminSigns = () => {
           {bulkImporting ? "Importing…" : "Import dataset"}
         </AppButton>
       </section>}
+
+      {isAdmin && <GestureCatalogManager />}
 
       <div
         className="pearl-card"
