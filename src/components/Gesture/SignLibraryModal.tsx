@@ -12,6 +12,9 @@ import {
 } from "../../services/gestureApi";
 import { resolveApiUrl } from "../../config";
 import type { SignAsset } from "./types";
+import CameraSourceSelector from "./CameraSourceSelector";
+import { useCameraDevices } from "../../hooks/useCameraDevices";
+import { requestCameraStream } from "../../utils/cameraStream";
 
 const ADD_LANGUAGES = ["English", "Cebuano", "Tagalog", "Ilocano", "Bikolano"];
 const MIN_SIGN_VIDEO_MS = 2000;
@@ -109,6 +112,13 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
   initialEditAssetId,
   onSignAdded,
 }) => {
+  const {
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    deviceError,
+    refreshDevices,
+  } = useCameraDevices();
   const [assets, setAssets] = useState<SignAsset[]>([]);
   const [recordedGestures, setRecordedGestures] = useState<
     RegisteredGestureLibraryEntry[]
@@ -147,6 +157,7 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
   const maximumDurationTimerRef = useRef<number | null>(null);
   const editMinimumDurationTimerRef = useRef<number | null>(null);
   const editMaximumDurationTimerRef = useRef<number | null>(null);
+  const cameraRequestIdRef = useRef(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [editingAsset, setEditingAsset] = useState<SignAsset | null>(null);
@@ -236,6 +247,8 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
   // Always release the camera when the panel is closed/unmounted — never
   // leave the recording light on after the modal goes away.
   const stopCameraTracks = () => {
+    cameraRequestIdRef.current += 1;
+    editCameraRequestIdRef.current += 1;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
   };
@@ -296,6 +309,21 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
     });
   }, [editCameraState]);
 
+  useEffect(() => {
+    if (
+      (recordState !== "live" && recordState !== "recording") ||
+      !streamRef.current ||
+      !videoPreviewRef.current
+    ) {
+      return;
+    }
+    videoPreviewRef.current.srcObject = streamRef.current;
+    void videoPreviewRef.current.play().catch((err: unknown) => {
+      console.error("Could not start the sign recording camera preview:", err);
+      setSubmitError("The camera preview could not start. Try again.");
+    });
+  }, [recordState]);
+
   const resetAddPanel = () => {
     stopCameraTracks();
     if (recordedUrl) URL.revokeObjectURL(recordedUrl);
@@ -322,21 +350,22 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
     setShowAddPanel(true);
   };
 
-  const startCamera = async () => {
+  const startCamera = async (deviceId = selectedDeviceId) => {
     setSubmitError(null);
     setRecordState("requesting");
+    stopCameraTracks();
+    const requestId = ++cameraRequestIdRef.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoPreviewRef.current) {
-        videoPreviewRef.current.srcObject = stream;
-        await videoPreviewRef.current.play().catch(() => {});
+      const stream = await requestCameraStream(deviceId);
+      if (requestId !== cameraRequestIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
       }
+      streamRef.current = stream;
+      void refreshDevices();
       setRecordState("live");
     } catch (err) {
+      if (requestId !== cameraRequestIdRef.current) return;
       console.error("Camera access failed:", err);
       setSubmitError(
         "Couldn't access your camera — check your browser's camera permission and try again.",
@@ -552,21 +581,20 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
     }
   };
 
-  const startEditCamera = async () => {
+  const startEditCamera = async (deviceId = selectedDeviceId) => {
+    stopCameraTracks();
     const requestId = ++editCameraRequestIdRef.current;
     setEditError(null);
     setEditCanStopRecording(false);
     setEditCameraState("requesting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: false,
-      });
+      const stream = await requestCameraStream(deviceId);
       if (requestId !== editCameraRequestIdRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
       streamRef.current = stream;
+      void refreshDevices();
       setEditCameraState("live");
     } catch (err) {
       if (requestId !== editCameraRequestIdRef.current) return;
@@ -576,6 +604,12 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
       );
       setEditCameraState("error");
     }
+  };
+
+  const handleCameraDeviceChange = (deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    if (recordState === "live") void startCamera(deviceId);
+    if (editCameraState === "live") void startEditCamera(deviceId);
   };
 
   const startEditRecording = () => {
@@ -1012,6 +1046,24 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
             </div>
           </div>
 
+          {canEditMedia && mode === "gesture" && (showAddPanel || editingAsset) && (
+            <div style={{ marginBottom: 12 }}>
+              <CameraSourceSelector
+                devices={devices}
+                selectedDeviceId={selectedDeviceId}
+                onChange={handleCameraDeviceChange}
+                onRefresh={() => void refreshDevices()}
+                disabled={
+                  recordState === "requesting" ||
+                  recordState === "recording" ||
+                  editCameraState === "requesting" ||
+                  editCameraState === "recording"
+                }
+                error={deviceError}
+              />
+            </div>
+          )}
+
           {!showAddPanel && !editingAsset && (
             <>
               {canEditMedia && (
@@ -1342,7 +1394,7 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
             {mode === "gesture" ? (
               <div>
                 {recordState === "idle" && (
-                  <button onClick={startCamera} style={primaryButtonStyle}>
+                  <button onClick={() => void startCamera()} style={primaryButtonStyle}>
                     Record a video or take a live photo
                   </button>
                 )}
@@ -1432,7 +1484,7 @@ const SignLibraryModal: React.FC<SignLibraryModalProps> = ({
                   </div>
                 )}
                 {recordState === "error" && (
-                  <button onClick={startCamera} style={primaryButtonStyle}>
+                  <button onClick={() => void startCamera()} style={primaryButtonStyle}>
                     Try again
                   </button>
                 )}

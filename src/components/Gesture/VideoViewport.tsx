@@ -3,8 +3,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { useToast } from "../../contexts/ToastContext";
 import { buildSmartSentence } from "../../utils/sentenceBuilder";
 import { composeGesturePhrase } from "../../utils/phraseMatcher";
+import CameraSourceSelector from "./CameraSourceSelector";
+import { useCameraDevices } from "../../hooks/useCameraDevices";
 import { getGesturePhrases } from "../../services/catalogApi";
 import type { GesturePhrase } from "../../services/catalogApi";
+import { closeCameraStream, openCameraStream } from "../../utils/cameraStream";
 import { RECOGNITION_UI_CONFIG } from "../../config/recognitionConfig";
 import { GestureStabilityTracker } from "../../utils/gestureStability";
 import { extractFeatures } from "../../utils/featureExtractor";
@@ -14,7 +17,7 @@ import {
 } from "../../services/recognitionApi";
 import { loadHolisticScript } from "../../utils/holisticLoader";
 import { drawSkeleton } from "../../utils/drawSkeleton";
-declare const Camera: any;
+import FingerStatus from "./FingerStatus";
 const RECOGNITION_REQUEST_INTERVAL_MS = 750;
 function normalizeConfidence(raw: number): number {
   const value = raw > 1 ? raw / 100 : raw;
@@ -45,6 +48,13 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const {
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    deviceError,
+    refreshDevices,
+  } = useCameraDevices();
   const lastWordRef = useRef("");
   const lastWordTimeRef = useRef(0);
   const sentenceBufferRef = useRef<string[]>([]);
@@ -83,6 +93,13 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
   const [confidence, setConfidence] = useState<number>(0);
   const [handVisible, setHandVisible] = useState(false);
   const handVisibleRef = useRef(false);
+  const [fingerStates, setFingerStates] = useState({
+    left: [false, false, false, false, false],
+    right: [false, false, false, false, false],
+    leftDetected: false,
+    rightDetected: false,
+  });
+  const fingerStateSignatureRef = useRef("");
   const [previewWord, setPreviewWord] = useState<string | null>(null);
   const { showToast } = useToast();
   const onGestureDetectedRef = useRef(onGestureDetected);
@@ -148,7 +165,8 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
   useEffect(() => {
     if (!isCapturing || !videoRef.current) return;
     let holistic: any = null;
-    let cam: any = null;
+    let cameraStream: MediaStream | null = null;
+    let frameHandle: number | null = null;
     let stopped = false;
     let requestInFlight = false;
     let lastRequestAt = 0;
@@ -316,6 +334,25 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
             results.rightHandLandmarks,
             results.faceLandmarks ?? [],
           );
+          if (features) {
+            const leftDetected = Boolean(results.leftHandLandmarks?.length);
+            const rightDetected = Boolean(results.rightHandLandmarks?.length);
+            const signature = [
+              ...features.left_fingers,
+              ...features.right_fingers,
+              leftDetected,
+              rightDetected,
+            ].join("");
+            if (signature !== fingerStateSignatureRef.current) {
+              fingerStateSignatureRef.current = signature;
+              setFingerStates({
+                left: features.left_fingers,
+                right: features.right_fingers,
+                leftDetected,
+                rightDetected,
+              });
+            }
+          }
           if (!features) {
             setConfidence(0);
             stabilityTrackerRef.current.reset();
@@ -377,12 +414,17 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
         );
       }, 20000);
       try {
-        cam = new Camera(videoRef.current, {
-          onFrame: async () => {
-            const video = videoRef.current;
-            if (stopped || !video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-              return;
-            }
+        const video = videoRef.current;
+        if (!video) throw new Error("Camera preview is unavailable");
+        cameraStream = await openCameraStream(video, selectedDeviceId);
+        if (stopped) {
+          closeCameraStream(video, cameraStream);
+          return;
+        }
+        void refreshDevices();
+        const sendNextFrame = async () => {
+          if (stopped) return;
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
             try {
               await holistic.send({ image: video });
             } catch (error) {
@@ -395,17 +437,31 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
                 );
               }
             }
-          },
-          width: 640,
-          height: 480,
-          selfieMode: true,
-        });
-        await cam.start();
+          }
+          if (!stopped) {
+            frameHandle = window.requestAnimationFrame(() => {
+              void sendNextFrame();
+            });
+          }
+        };
+        void sendNextFrame();
       } catch (error) {
         console.error("Could not start the live recognition camera:", error);
+        if (startupTimer) {
+          clearTimeout(startupTimer);
+          startupTimer = null;
+        }
         if (!stopped) {
           setModelStatus("error");
-          showToastRef.current("Could not start the live recognition camera.", "error");
+          const message =
+            error instanceof Error ? error.message : "Camera access failed";
+          setRecognitionHint(
+            `${message} Check camera permission or choose another camera source.`,
+          );
+          showToastRef.current(
+            "Could not start the selected camera. Check its connection and browser permission.",
+            "error",
+          );
         }
       }
     };
@@ -413,6 +469,7 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
     return () => {
       stopped = true;
       if (startupTimer) clearTimeout(startupTimer);
+      if (frameHandle !== null) window.cancelAnimationFrame(frameHandle);
       if (canvasRef.current) {
         const context = canvasRef.current.getContext("2d");
         context?.clearRect(
@@ -424,10 +481,17 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
       }
       handVisibleRef.current = false;
       recordedFrames.length = 0;
-      cam?.stop();
+      const video = videoRef.current;
+      if (video) closeCameraStream(video, cameraStream);
       holistic?.close();
     };
-  }, [isCapturing, modelRetryKey, practiceActivityId]);
+  }, [
+    isCapturing,
+    modelRetryKey,
+    practiceActivityId,
+    refreshDevices,
+    selectedDeviceId,
+  ]);
   const speakSentence = () => {
     if (sentenceBufferRef.current.length === 0) return;
     onGestureDetectedRef.current?.(
@@ -463,6 +527,19 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
         </span>
       </div>
 
+      <div style={{ marginBottom: 12 }}>
+        <CameraSourceSelector
+          devices={devices}
+          selectedDeviceId={selectedDeviceId}
+          onChange={(deviceId) => {
+            setModelStatus("loading");
+            setSelectedDeviceId(deviceId);
+          }}
+          onRefresh={() => void refreshDevices()}
+          error={deviceError}
+        />
+      </div>
+
       <div style={styles.cameraCard}>
         <video ref={videoRef} autoPlay playsInline muted style={styles.video} />
         <canvas ref={canvasRef} style={styles.canvas} />
@@ -489,6 +566,20 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
         {modelStatus === "ready" && (
           <div style={styles.handStatus}>
             {handVisible ? "Hand landmarks detected" : "Show your hand in view"}
+          </div>
+        )}
+        {modelStatus === "ready" && (
+          <div
+            style={{
+              position: "absolute",
+              left: 16,
+              bottom: 16,
+              maxWidth: "calc(100% - 32px)",
+              zIndex: 10,
+              pointerEvents: "none",
+            }}
+          >
+            <FingerStatus {...fingerStates} />
           </div>
         )}
 

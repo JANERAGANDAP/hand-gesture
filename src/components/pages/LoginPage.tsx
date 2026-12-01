@@ -200,7 +200,7 @@ const LoginPage = () => {
           </span>
           <h1 className="fsl-login__title">
             AI-Powered
-            <span>FSL Recognition</span>
+            <span>FSL Tutorial</span>
           </h1>
           <p className="fsl-login__lead">
             Real-time Filipino Sign Language recognition and translation for
@@ -228,8 +228,8 @@ const LoginPage = () => {
           </h2>
           <p className="fsl-login__sub">
             {mode === "login"
-              ? "Log in to continue to FSL"
-              : "Register to start using FSL"}
+              ? "Log in to continue to FSL Tutorial"
+              : "Register to start learning FSL"}
           </p>
 
           <div className="fsl-login__form">

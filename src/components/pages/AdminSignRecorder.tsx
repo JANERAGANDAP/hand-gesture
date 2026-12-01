@@ -29,8 +29,11 @@ import {
   preloadYoloHandDetector,
 } from "../../utils/yoloHandDetector";
 import { loadHolisticScript } from "../../utils/holisticLoader";
+import CameraSourceSelector from "../Gesture/CameraSourceSelector";
+import FingerStatus from "../Gesture/FingerStatus";
+import { useCameraDevices } from "../../hooks/useCameraDevices";
+import { closeCameraStream, openCameraStream } from "../../utils/cameraStream";
 declare const Holistic: any;
-declare const Camera: any;
 const RECORD_FRAMES = 30;
 const MIN_SIGN_VIDEO_DURATION_MS = 2000;
 const MAX_SIGN_VIDEO_DURATION_MS = 5000;
@@ -160,11 +163,19 @@ function loadVideoFile(file: File): Promise<HTMLVideoElement> {
 const AdminSignRecorder: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const {
+    devices,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    deviceError,
+    refreshDevices,
+  } = useCameraDevices();
   const videoRecorderRef = useRef<MediaRecorder | null>(null);
   const videoRecordingPromiseRef = useRef<Promise<Blob> | null>(null);
   const videoChunksRef = useRef<Blob[]>([]);
   const videoCaptureStartedAtRef = useRef(0);
   const videoCaptureTimerRef = useRef<number | null>(null);
+  const recordingCountdownTimerRef = useRef<number | null>(null);
   const videoBlobRef = useRef<Blob | null>(null);
   const finishingRecordingRef = useRef(false);
   const finishRecordingRef = useRef<
@@ -180,6 +191,8 @@ const AdminSignRecorder: React.FC = () => {
   // recording. This ref closes that gap independent of render timing.
   const isSavingRef = useRef(false);
   const [gestureName, setGestureName] = useState("");
+  const [translationsInput, setTranslationsInput] = useState("{}");
+  const [aliasesInput, setAliasesInput] = useState("");
   // Phase 2 of the CNN plan: gestureType is a per-word decision. Defaults to
   // "dynamic" for a brand-new word; locked to the word's existing value
   // (via existingGestureTypeRef, set from the consistency-check response)
@@ -190,6 +203,26 @@ const AdminSignRecorder: React.FC = () => {
   );
   const existingGestureTypeRef = useRef<"static" | "dynamic" | null>(null);
   const [recordedFeatures, setRecordedFeatures] = useState<any[]>([]);
+  const [fingerStates, setFingerStates] = useState({
+    left: [false, false, false, false, false],
+    right: [false, false, false, false, false],
+    leftDetected: false,
+    rightDetected: false,
+  });
+  const fingerStateSignatureRef = useRef("");
+  const [batchCount, setBatchCount] = useState(5);
+  const [batchInterval, setBatchInterval] = useState(4);
+  const [batchProgress, setBatchProgress] = useState<{
+    saved: number;
+    total: number;
+    waiting: boolean;
+    interval: number;
+  } | null>(null);
+  const [batchTakeReady, setBatchTakeReady] = useState(false);
+  const batchRef = useRef({ active: false, saved: 0, total: 0, interval: 4 });
+  const batchWaitTimerRef = useRef<number | null>(null);
+  const batchAutoSaveInFlightRef = useRef(false);
+  const saveRecordedGestureRef = useRef<(() => Promise<void>) | null>(null);
   const [hasRecordedVideo, setHasRecordedVideo] = useState(false);
   const [recordingPreview, setRecordingPreview] = useState<{
     url: string;
@@ -236,6 +269,35 @@ const AdminSignRecorder: React.FC = () => {
     currentLabelRef.current = label;
     setCurrentLabel(label);
   }, []);
+  const stopAutoBatch = useCallback(
+    (message?: string) => {
+      batchRef.current.active = false;
+      if (batchWaitTimerRef.current !== null) {
+        window.clearTimeout(batchWaitTimerRef.current);
+        batchWaitTimerRef.current = null;
+      }
+      if (recordingCountdownTimerRef.current !== null) {
+        window.clearInterval(recordingCountdownTimerRef.current);
+        recordingCountdownTimerRef.current = null;
+        setCountdown(null);
+      }
+      setBatchTakeReady(false);
+      setBatchProgress(null);
+      if (message) updateLabel(message);
+    },
+    [updateLabel],
+  );
+  useEffect(
+    () => () => {
+      if (recordingCountdownTimerRef.current !== null) {
+        window.clearInterval(recordingCountdownTimerRef.current);
+      }
+      if (batchWaitTimerRef.current !== null) {
+        window.clearTimeout(batchWaitTimerRef.current);
+      }
+    },
+    [],
+  );
   const clearRecordingPreview = useCallback(() => {
     if (recordingPreviewUrlRef.current) {
       URL.revokeObjectURL(recordingPreviewUrlRef.current);
@@ -310,11 +372,14 @@ const AdminSignRecorder: React.FC = () => {
         isRecordingRef.current = false;
         setIsRecording(false);
         updateLabel("Not enough hand movement captured — try again");
+        if (batchRef.current.active) {
+          stopAutoBatch("Batch stopped: not enough hand movement was captured");
+        }
         if (recorder.state === "recording") recorder.stop();
       }
     }, MAX_SIGN_VIDEO_DURATION_MS - LIVE_VIDEO_STOP_BUFFER_MS);
-  }, [updateLabel]);
-  const startRecording = useCallback(async () => {
+  }, [stopAutoBatch, updateLabel]);
+  const startRecording = useCallback(async (countdownSeconds = 3) => {
     if (isRecording || !cameraReadyRef.current) {
       if (!cameraReadyRef.current) {
         updateLabel("Camera is still starting — try again in a moment");
@@ -335,15 +400,9 @@ const AdminSignRecorder: React.FC = () => {
     handCropBlobRef.current = null;
     handCropCapturedForTakeRef.current = false;
     handCropAttemptInFlightRef.current = false;
-    let count = 3;
-    setCountdown(count);
-    const timer = setInterval(() => {
-      count--;
-      if (count > 0) {
-        setCountdown(count);
-      } else {
-        clearInterval(timer);
-        setCountdown(null);
+    const beginCapture = () => {
+      recordingCountdownTimerRef.current = null;
+      setCountdown(null);
         try {
           startVideoCapture();
           setIsRecording(true);
@@ -352,18 +411,38 @@ const AdminSignRecorder: React.FC = () => {
         } catch (error) {
           console.error("Could not start camera video recording:", error);
           updateLabel("Video recording unavailable");
+          if (batchRef.current.active) {
+            stopAutoBatch("Batch stopped: video recording could not start");
+          }
           alert(
             error instanceof Error
               ? error.message
               : "Could not start video recording",
           );
         }
+    };
+    if (countdownSeconds <= 0) {
+      beginCapture();
+      return;
+    }
+    let count = countdownSeconds;
+    setCountdown(count);
+    recordingCountdownTimerRef.current = window.setInterval(() => {
+      count--;
+      if (count > 0) {
+        setCountdown(count);
+      } else {
+        if (recordingCountdownTimerRef.current !== null) {
+          window.clearInterval(recordingCountdownTimerRef.current);
+        }
+        beginCapture();
       }
     }, 1000);
   }, [
     clearRecordingPreview,
     isRecording,
     startVideoCapture,
+    stopAutoBatch,
     updateLabel,
   ]);
   const finishRecording = useCallback(
@@ -395,6 +474,9 @@ const AdminSignRecorder: React.FC = () => {
           alert(
             "The gesture video could not be recorded. Please record the gesture again.",
           );
+          if (batchRef.current.active) {
+            stopAutoBatch("Batch stopped: video recording could not finish");
+          }
           finishingRecordingRef.current = false;
           return;
         }
@@ -408,11 +490,16 @@ const AdminSignRecorder: React.FC = () => {
       setRecordedFeatures(frames.map((f) => f.features));
       setHasRecordedVideo(Boolean(videoBlobRef.current));
       recognitionFramesRef.current = [];
-      setShowNameDialog(true);
+      if (batchRef.current.active && batchRef.current.saved > 0) {
+        setShowNameDialog(false);
+        setBatchTakeReady(true);
+      } else {
+        setShowNameDialog(true);
+      }
       updateLabel("Recording Complete");
       finishingRecordingRef.current = false;
     },
-    [setRecordingPreviewFromBlob, updateLabel],
+    [setRecordingPreviewFromBlob, stopAutoBatch, updateLabel],
   );
   useEffect(() => {
     finishRecordingRef.current = finishRecording;
@@ -608,6 +695,30 @@ const AdminSignRecorder: React.FC = () => {
       updateLabel,
     ],
   );
+  const beginAutoBatch = useCallback(() => {
+    if (batchCount < 2 || isSavingRef.current) return;
+    if (!gestureName.trim()) {
+      alert("Enter gesture name");
+      return;
+    }
+    if (recordedFeatures.length === 0) {
+      alert("No recorded gesture data");
+      return;
+    }
+    batchRef.current = {
+      active: true,
+      saved: 0,
+      total: batchCount,
+      interval: batchInterval,
+    };
+    setBatchProgress({
+      saved: 0,
+      total: batchCount,
+      waiting: false,
+      interval: batchInterval,
+    });
+    void saveRecordedGestureRef.current?.();
+  }, [batchCount, batchInterval, gestureName, recordedFeatures.length]);
   const saveRecordedGesture = useCallback(async () => {
     // Synchronous guard — see isSavingRef above. Must be the very first
     // thing in the function, before validation or any state read, so a
@@ -628,7 +739,37 @@ const AdminSignRecorder: React.FC = () => {
     // instant regardless of how long they take.
     isSavingRef.current = true;
     setIsSaving(true);
+    let saved = false;
+    const wasAutomaticBatchTake = batchAutoSaveInFlightRef.current;
     try {
+      let translations: Record<string, string>;
+      try {
+        const parsedTranslations: unknown = JSON.parse(translationsInput);
+        if (
+          !parsedTranslations ||
+          typeof parsedTranslations !== "object" ||
+          Array.isArray(parsedTranslations) ||
+          Object.values(parsedTranslations).some(
+            (value) => typeof value !== "string",
+          )
+        ) {
+          throw new Error("Translations must be a language-to-text JSON object.");
+        }
+        translations = {};
+        for (const [language, value] of Object.entries(parsedTranslations)) {
+          if (typeof value !== "string") {
+            throw new Error("Every translation must be text.");
+          }
+          if (language.trim() && value.trim()) {
+            translations[language.trim()] = value.trim();
+          }
+        }
+      } catch {
+        alert(
+          'Translations must be valid JSON, for example {"Tagalog":"tubig","Cebuano":"tubig"}.',
+        );
+        return;
+      }
       // Timing instrumentation — see gesture-save latency investigation.
       // Logs to the browser console so the two calls' real durations are
       // visible once this runs against the actual Render backend (can't be
@@ -699,6 +840,11 @@ const AdminSignRecorder: React.FC = () => {
         features: averageFeatureFrames(recordedFeatures),
         sequence: recordedFeatures,
         frameCount: recordedFeatures.length,
+        translations,
+        aliases: aliasesInput
+          .split(",")
+          .map((alias) => alias.trim())
+          .filter(Boolean),
       });
       console.log(
         `[gesture-save-timing] save gesture: ${Math.round(performance.now() - saveStart)}ms`,
@@ -707,6 +853,7 @@ const AdminSignRecorder: React.FC = () => {
         alert(`Failed to save gesture: ${saveResult.error ?? "unknown error"}`);
         return;
       }
+      saved = true;
       // Fire-and-forget: upload the hand-shape crop and attach it to the
       // gesture we just created, in the background. See
       // uploadAndAttachHandCrop above for failure handling.
@@ -730,29 +877,89 @@ const AdminSignRecorder: React.FC = () => {
         gestureType === "static" && !hadHandCrop
           ? "\n\n⚠️ No hand-shape image was captured for this take — there won't be a reference thumbnail for it. Consider re-recording with the hand more centered and steady."
           : "";
-      if (newCount < RECOMMENDED_RECORDINGS) {
-        alert(
-          `Gesture saved! (${newCount}/${RECOMMENDED_RECORDINGS} recordings for "${gestureName.trim()}") — record ${RECOMMENDED_RECORDINGS - newCount} more clean repetitions. Keep the meaning-defining finger direction and palm orientation the same; include both hands only if either hand should count as this sign.${cropWarning}`,
-        );
+      if (batchRef.current.active) {
+        const batch = batchRef.current;
+        batch.saved += 1;
+        setBatchProgress({
+          saved: batch.saved,
+          total: batch.total,
+          waiting: batch.saved < batch.total,
+          interval: batch.interval,
+        });
+        if (batch.saved < batch.total) {
+          setShowNameDialog(false);
+          setRecordedFeatures([]);
+          videoBlobRef.current = null;
+          setHasRecordedVideo(false);
+          clearRecordingPreview();
+          framesRef.current = [];
+          recognitionFramesRef.current = [];
+          handCropBlobRef.current = null;
+          handCropCapturedForTakeRef.current = false;
+          handCropAttemptInFlightRef.current = false;
+          updateLabel(`Saved ${batch.saved}/${batch.total} takes`);
+          if (!cameraReadyRef.current) {
+            stopAutoBatch("Batch stopped: camera is not ready");
+            alert("The batch stopped because the camera is no longer ready.");
+            return;
+          }
+          batchWaitTimerRef.current = window.setTimeout(() => {
+            batchWaitTimerRef.current = null;
+            if (!batchRef.current.active) return;
+            setBatchProgress({
+              saved: batchRef.current.saved,
+              total: batchRef.current.total,
+              waiting: false,
+              interval: batchRef.current.interval,
+            });
+            void startRecording(0);
+          }, batch.interval * 1000);
+        } else {
+          stopAutoBatch();
+          setShowNameDialog(false);
+          setRecordedFeatures([]);
+          setGestureType("dynamic");
+          videoBlobRef.current = null;
+          setHasRecordedVideo(false);
+          clearRecordingPreview();
+          existingGestureTypeRef.current = null;
+          framesRef.current = [];
+          recognitionFramesRef.current = [];
+          updateLabel("Batch complete");
+          alert(
+            `Batch complete: saved ${batch.saved} takes for "${gestureName.trim()}".${cropWarning}`,
+          );
+        }
       } else {
-        alert(
-          `Gesture saved! "${gestureName.trim()}" now has ${newCount} recordings — should be stable.${cropWarning}`,
-        );
+        if (newCount < RECOMMENDED_RECORDINGS) {
+          alert(
+            `Gesture saved! (${newCount}/${RECOMMENDED_RECORDINGS} recordings for "${gestureName.trim()}") — record ${RECOMMENDED_RECORDINGS - newCount} more clean repetitions. Keep the meaning-defining finger direction and palm orientation the same; include both hands only if either hand should count as this sign.${cropWarning}`,
+          );
+        } else {
+          alert(
+            `Gesture saved! "${gestureName.trim()}" now has ${newCount} recordings — should be stable.${cropWarning}`,
+          );
+        }
+        setShowNameDialog(false);
+        setRecordedFeatures([]);
+        setGestureType("dynamic");
+        videoBlobRef.current = null;
+        setHasRecordedVideo(false);
+        clearRecordingPreview();
+        existingGestureTypeRef.current = null;
+        framesRef.current = [];
+        recognitionFramesRef.current = [];
+        updateLabel("Waiting...");
       }
-      setShowNameDialog(false);
-      setRecordedFeatures([]);
-      setGestureType("dynamic");
-      videoBlobRef.current = null;
-      setHasRecordedVideo(false);
-      clearRecordingPreview();
-      existingGestureTypeRef.current = null;
-      framesRef.current = [];
-      recognitionFramesRef.current = [];
-      updateLabel("Waiting...");
     } catch (err) {
       console.error(err);
       alert("Failed to save gesture");
     } finally {
+      if (!saved && batchRef.current.active) {
+        stopAutoBatch("Batch stopped; review or retake this recording");
+        if (wasAutomaticBatchTake) setShowNameDialog(true);
+      }
+      batchAutoSaveInFlightRef.current = false;
       isSavingRef.current = false;
       setIsSaving(false);
     }
@@ -761,9 +968,22 @@ const AdminSignRecorder: React.FC = () => {
     gestureType,
     recordedFeatures,
     recordingsForCurrentWord,
+    translationsInput,
+    aliasesInput,
     clearRecordingPreview,
+    startRecording,
+    stopAutoBatch,
     updateLabel,
   ]);
+  useEffect(() => {
+    saveRecordedGestureRef.current = saveRecordedGesture;
+  }, [saveRecordedGesture]);
+  useEffect(() => {
+    if (!batchTakeReady || !batchRef.current.active) return;
+    setBatchTakeReady(false);
+    batchAutoSaveInFlightRef.current = true;
+    void saveRecordedGestureRef.current?.();
+  }, [batchTakeReady]);
   useEffect(() => {
     if (!isCameraOn || !videoRef.current || !canvasRef.current) return;
     holisticClosedRef.current = false;
@@ -773,7 +993,8 @@ const AdminSignRecorder: React.FC = () => {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     let stopped = false;
-    let camera: any = null;
+    let cameraStream: MediaStream | null = null;
+    let frameHandle: number | null = null;
     let holistic: any = null;
     // Kick off the YOLO model fetch in parallel with Holistic init (no-op
     // if YOLO_HAND_DETECTOR_CONFIG.ENABLED is false).
@@ -819,6 +1040,23 @@ const AdminSignRecorder: React.FC = () => {
           results.faceLandmarks || [],
         );
         if (features) {
+          const leftDetected = Boolean(results.leftHandLandmarks?.length);
+          const rightDetected = Boolean(results.rightHandLandmarks?.length);
+          const signature = [
+            ...features.left_fingers,
+            ...features.right_fingers,
+            leftDetected,
+            rightDetected,
+          ].join("");
+          if (signature !== fingerStateSignatureRef.current) {
+            fingerStateSignatureRef.current = signature;
+            setFingerStates({
+              left: features.left_fingers,
+              right: features.right_fingers,
+              leftDetected,
+              rightDetected,
+            });
+          }
           recognitionFramesRef.current.push({
             timestamp: Date.now(),
             features,
@@ -983,22 +1221,33 @@ const AdminSignRecorder: React.FC = () => {
         console.error("Error in holistic results:", err);
       }
         });
-        camera = new Camera(video, {
-          onFrame: async () => {
-            if (stopped || holisticClosedRef.current || !holistic) return;
+        cameraStream = await openCameraStream(video, selectedDeviceId);
+        if (stopped) {
+          closeCameraStream(video, cameraStream);
+          return;
+        }
+        void refreshDevices();
+        const sendNextFrame = async () => {
+          if (stopped || holisticClosedRef.current || !holistic) return;
+          if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
             try {
-              await holistic.send({
-                image: video,
-              });
-            } catch (err) {
-              console.warn("Holistic send failed", err);
+              await holistic.send({ image: video });
+            } catch (error) {
+              console.warn("Holistic frame processing failed:", error);
+              if (!stopped) {
+                setCaptureWarning(
+                  "Camera frames could not be processed. Check the selected camera and try again.",
+                );
+              }
             }
-          },
-          width: 640,
-          height: 480,
-          selfieMode: true,
-        });
-        await camera.start();
+          }
+          if (!stopped) {
+            frameHandle = window.requestAnimationFrame(() => {
+              void sendNextFrame();
+            });
+          }
+        };
+        void sendNextFrame();
         if (!stopped && !holisticClosedRef.current) {
           cameraReadyRef.current = true;
           setIsCameraReady(true);
@@ -1007,8 +1256,15 @@ const AdminSignRecorder: React.FC = () => {
       } catch (error) {
         console.error("Could not initialize the admin recording camera:", error);
         cameraReadyRef.current = false;
-        if (!stopped) setIsCameraReady(false);
-        updateLabel("Camera model failed to load — please retry");
+        if (!stopped) {
+          setIsCameraReady(false);
+          const message =
+            error instanceof Error ? error.message : "Camera access failed";
+          setCaptureWarning(
+            `${message} Check camera permission or choose another camera source.`,
+          );
+          updateLabel("Camera could not start — choose a camera and retry");
+        }
       }
     };
     void initializeCamera();
@@ -1017,12 +1273,19 @@ const AdminSignRecorder: React.FC = () => {
       cameraReadyRef.current = false;
       setIsCameraReady(false);
       handDetectedRef.current = false;
+      if (frameHandle !== null) window.cancelAnimationFrame(frameHandle);
       if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-      camera?.stop();
+      closeCameraStream(video, cameraStream);
       holisticClosedRef.current = true;
       holistic?.close();
     };
-  }, [isCameraOn, finishRecording, updateLabel]);
+  }, [
+    isCameraOn,
+    finishRecording,
+    refreshDevices,
+    selectedDeviceId,
+    updateLabel,
+  ]);
   return (
     <div style={styles.page}>
       <div style={styles.headerRow}>
@@ -1054,13 +1317,34 @@ const AdminSignRecorder: React.FC = () => {
               : "Upload Video / Image"}
           </button>
           <button
-            onClick={() => setIsCameraOn((v) => !v)}
+            onClick={() => {
+              if (isCameraOn && batchRef.current.active) {
+                stopAutoBatch("Auto-registering stopped because the camera was closed");
+              }
+              setIsCameraOn((v) => !v);
+            }}
             disabled={isProcessingUpload}
             style={styles.toggleBtn(isCameraOn)}
           >
             {isCameraOn ? "Close Camera" : "Open Camera"}
           </button>
         </div>
+      </div>
+
+      <div style={{ margin: "10px 0 16px" }}>
+        <CameraSourceSelector
+          devices={devices}
+          selectedDeviceId={selectedDeviceId}
+          onChange={(deviceId) => {
+            setIsCameraReady(false);
+            setCaptureWarning(null);
+            updateLabel("Switching camera...");
+            setSelectedDeviceId(deviceId);
+          }}
+          onRefresh={() => void refreshDevices()}
+          disabled={isRecording}
+          error={deviceError}
+        />
       </div>
 
       <p style={styles.recordingForText}>
@@ -1099,13 +1383,25 @@ const AdminSignRecorder: React.FC = () => {
           <div style={styles.handStatus}>
             {handDetected ? "Hand landmarks detected" : "Show your hand in view"}
           </div>
+          <div
+            style={{
+              position: "absolute",
+              left: 16,
+              bottom: 16,
+              maxWidth: "calc(100% - 32px)",
+              zIndex: 10,
+              pointerEvents: "none",
+            }}
+          >
+            <FingerStatus {...fingerStates} />
+          </div>
 
           {captureWarning && (
             <div style={styles.captureWarningBanner}>⚠ {captureWarning}</div>
           )}
 
           <button
-            onClick={startRecording}
+            onClick={() => void startRecording()}
             disabled={isRecording || !isCameraReady}
             style={styles.recordBtn(isRecording)}
           >
@@ -1141,6 +1437,26 @@ const AdminSignRecorder: React.FC = () => {
           <p style={styles.cameraOffSubtext}>
             Click "Open Camera" to begin recording signs.
           </p>
+        </div>
+      )}
+
+      {batchProgress && (
+        <div style={styles.batchStatus}>
+          Auto-registering: {batchProgress.saved}/{batchProgress.total} saved
+          {batchProgress.waiting
+            ? ` — next take starts in ${batchProgress.interval} seconds`
+            : isRecording
+              ? ` — recording take ${batchProgress.saved + 1}`
+              : ""}
+          {!isSaving && (
+            <button
+              type="button"
+              onClick={() => stopAutoBatch("Auto-registering stopped")}
+              style={styles.batchStopBtn}
+            >
+              Stop batch
+            </button>
+          )}
         </div>
       )}
 
@@ -1181,10 +1497,13 @@ const AdminSignRecorder: React.FC = () => {
               autoFocus
               type="text"
               value={gestureName}
+              disabled={isSaving || Boolean(batchProgress)}
               onChange={(e) => {
                 const newName = e.target.value;
                 if (newName.trim() !== gestureName.trim()) {
                   setRecordingsForCurrentWord(0);
+                  setTranslationsInput("{}");
+                  setAliasesInput("");
                 }
                 setGestureName(newName);
               }}
@@ -1192,13 +1511,43 @@ const AdminSignRecorder: React.FC = () => {
               style={styles.modalInput}
             />
 
+            <label style={{ display: "grid", gap: 6, marginBottom: 12 }}>
+              <span style={styles.modalTip}>
+                Translations by language (optional JSON object)
+              </span>
+              <textarea
+                value={translationsInput}
+                disabled={isSaving || Boolean(batchProgress)}
+                onChange={(event) => setTranslationsInput(event.target.value)}
+                placeholder='{"Tagalog":"tubig","Cebuano":"tubig"}'
+                aria-label="Translations by language in JSON format"
+                rows={2}
+                style={{ ...styles.modalInput, marginBottom: 0, resize: "vertical" }}
+              />
+            </label>
+            <label style={{ display: "grid", gap: 6, marginBottom: 16 }}>
+              <span style={styles.modalTip}>Alternate spoken words (optional)</span>
+              <input
+                type="text"
+                value={aliasesInput}
+                disabled={isSaving || Boolean(batchProgress)}
+                onChange={(event) => setAliasesInput(event.target.value)}
+                placeholder="Alternate words, separated by commas"
+                aria-label="Alternate spoken words"
+                style={{ ...styles.modalInput, marginBottom: 0 }}
+              />
+            </label>
+
             <div style={styles.gestureTypeRow}>
               {(["dynamic", "static"] as const).map((type) => (
                 <button
                   key={type}
                   type="button"
                   onClick={() => setGestureType(type)}
-                  disabled={type === "dynamic" && !hasRecordedVideo}
+                  disabled={
+                    (isSaving || Boolean(batchProgress)) ||
+                    (type === "dynamic" && !hasRecordedVideo)
+                  }
                   title={
                     type === "dynamic" && !hasRecordedVideo
                       ? "Record or upload a 2-to-5-second video first"
@@ -1224,9 +1573,50 @@ const AdminSignRecorder: React.FC = () => {
               Dynamic signs require a 2-to-5-second video.
             </p>
 
+            <div style={styles.batchOptions}>
+              <label style={styles.batchField}>
+                <span>Auto-register total takes (1–10)</span>
+                <select
+                  value={batchCount}
+                  disabled={isSaving || Boolean(batchProgress)}
+                  onChange={(event) => setBatchCount(Number(event.target.value))}
+                  style={styles.batchSelect}
+                >
+                  {Array.from({ length: 10 }, (_, index) => index + 1).map(
+                    (count) => (
+                      <option key={count} value={count}>
+                        {count}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+              <label style={styles.batchField}>
+                <span>Wait between takes</span>
+                <select
+                  value={batchInterval}
+                  disabled={isSaving || Boolean(batchProgress)}
+                  onChange={(event) => setBatchInterval(Number(event.target.value))}
+                  style={styles.batchSelect}
+                >
+                  {[3, 4, 5].map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {seconds} seconds
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p style={styles.modalTip}>
+              The current take counts as the first. Each automatic take uses the same
+              word, type, translations, and aliases and still requires a successful
+              consistency check and save.
+            </p>
+
             <div style={styles.modalActions}>
               <button
                 onClick={() => {
+                  stopAutoBatch();
                   setShowNameDialog(false);
                   setRecordedFeatures([]);
                   setHasRecordedVideo(false);
@@ -1256,8 +1646,22 @@ const AdminSignRecorder: React.FC = () => {
               >
                 {isSaving ? "Saving..." : "Save Gesture"}
               </button>
+              {batchCount > 1 && (
+                <button
+                  type="button"
+                  onClick={beginAutoBatch}
+                  disabled={isSaving}
+                  style={{
+                    ...styles.modalSaveBtn,
+                    ...(isSaving ? styles.modalSaveBtnDisabled : {}),
+                  }}
+                >
+                  {isSaving ? "Saving..." : `Save & Auto-register ${batchCount} takes`}
+                </button>
+              )}
               <button
                 onClick={() => {
+                  stopAutoBatch();
                   setShowNameDialog(false);
                   setGestureName("");
                   setRecordedFeatures([]);
@@ -1332,6 +1736,26 @@ const styles = {
     fontSize: 13,
     color: "#999",
     marginBottom: 12,
+  } as React.CSSProperties,
+  batchStatus: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    margin: "10px 0",
+    padding: "10px 12px",
+    borderRadius: 8,
+    background: "#182338",
+    color: "#e2e8f0",
+    fontSize: 13,
+  } as React.CSSProperties,
+  batchStopBtn: {
+    padding: "6px 10px",
+    border: "1px solid rgba(255,255,255,0.2)",
+    borderRadius: 6,
+    color: "#fff",
+    background: "#7f1d1d",
+    cursor: "pointer",
   } as React.CSSProperties,
   badge: {
     display: "inline-block",
@@ -1572,6 +1996,26 @@ const styles = {
     display: "flex",
     gap: 8,
     marginBottom: 8,
+  } as React.CSSProperties,
+  batchOptions: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+    gap: 12,
+    marginBottom: 10,
+  } as React.CSSProperties,
+  batchField: {
+    display: "grid",
+    gap: 6,
+    color: "#d1d5db",
+    fontSize: 12,
+  } as React.CSSProperties,
+  batchSelect: {
+    padding: "9px 10px",
+    border: "1px solid rgba(255,255,255,0.15)",
+    borderRadius: 7,
+    color: "#fff",
+    background: "#222230",
+    fontSize: 14,
   } as React.CSSProperties,
   gestureTypeBtn: {
     flex: 1,

@@ -10,6 +10,11 @@ import {
   type GestureCategory,
   type GesturePhrase,
 } from "../../services/catalogApi";
+import {
+  FSL_SENTENCE_FRAMES,
+  FSL_VOCABULARY_ROADMAP,
+  normalizeVocabularyWord,
+} from "../../data/fslVocabularyRoadmap";
 
 type CatalogData = Awaited<ReturnType<typeof getGestureCatalog>>;
 type CatalogTab = "categories" | "phrases";
@@ -104,6 +109,16 @@ export default function GestureCatalogManager() {
     () => new Map(data.words.map((word) => [word.wordKey, word.word])),
     [data.words],
   );
+  const registeredWordsByKey = useMemo(
+    () =>
+      new Map(
+        data.words.map((word) => [
+          normalizeVocabularyWord(word.wordKey),
+          word,
+        ]),
+      ),
+    [data.words],
+  );
 
   const resetPhrase = () => {
     setEditingPhrase(null);
@@ -172,6 +187,39 @@ export default function GestureCatalogManager() {
           ? assignError.message
           : "Could not assign category",
       );
+    }
+  };
+
+  const handleApplyVocabularyCategory = async (groupName: string) => {
+    setSaving(true);
+    setError("");
+    try {
+      let category = data.categories.find(
+        (item) => item.name.toLocaleLowerCase() === groupName.toLocaleLowerCase(),
+      );
+      if (!category) {
+        category = await saveGestureCategory(groupName);
+      }
+      const registeredWords = FSL_VOCABULARY_ROADMAP.find(
+        (group) => group.category === groupName,
+      )?.words
+        .map((word) => registeredWordsByKey.get(normalizeVocabularyWord(word)))
+        .filter((word): word is CatalogWord => word !== undefined) ?? [];
+      await Promise.all(
+        registeredWords.map((word) =>
+          assignWordCategory(word.id, category.id),
+        ),
+      );
+      await refresh();
+    } catch (applyError) {
+      setError(
+        applyError instanceof Error
+          ? applyError.message
+          : "Could not apply vocabulary category",
+      );
+      await refresh();
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -400,6 +448,117 @@ export default function GestureCatalogManager() {
                   Record or import gestures to categorize them here.
                 </p>
               )}
+            </div>
+          </div>
+
+          <div style={{ ...panelStyle, gridColumn: "1 / -1" }}>
+            <h3 style={{ marginTop: 0, fontSize: 16 }}>
+              Vocabulary expansion roadmap
+            </h3>
+            <p style={{ color: "var(--pearl-text-muted)", fontSize: 13 }}>
+              Start with people, actions, places, time, feelings, questions,
+              numbers, and everyday needs—not only fingerspelled letters.
+              Applying a group creates its category and categorizes any matching
+              words already registered. Missing gestures still need to be
+              recorded before the camera can recognize them.
+            </p>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+                gap: 10,
+              }}
+            >
+              {FSL_VOCABULARY_ROADMAP.map((group) => {
+                const registered = group.words.filter((word) =>
+                  registeredWordsByKey.has(normalizeVocabularyWord(word)),
+                );
+                const missing = group.words.filter(
+                  (word) =>
+                    !registeredWordsByKey.has(normalizeVocabularyWord(word)),
+                );
+                return (
+                  <article
+                    key={group.category}
+                    style={{
+                      padding: 12,
+                      border: "1px solid var(--pearl-border, #e5e7eb)",
+                      borderRadius: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <strong>{group.category}</strong>
+                      <span style={{ fontSize: 12, color: "var(--pearl-text-muted)" }}>
+                        {registered.length}/{group.words.length} registered
+                      </span>
+                    </div>
+                    <p style={{ margin: "8px 0", fontSize: 12 }}>
+                      <strong>Next to record:</strong>{" "}
+                      {missing.length > 0
+                        ? missing.slice(0, 7).join(", ") +
+                          (missing.length > 7 ? `, +${missing.length - 7} more` : "")
+                        : "All suggested words are registered."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleApplyVocabularyCategory(group.category)
+                      }
+                      disabled={saving}
+                      style={actionStyle}
+                    >
+                      {data.categories.some(
+                        (category) =>
+                          category.name.toLocaleLowerCase() ===
+                          group.category.toLocaleLowerCase(),
+                      )
+                        ? "Categorize registered words"
+                        : "Create category & categorize"}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+            <h4 style={{ margin: "20px 0 8px", fontSize: 15 }}>
+              Sentence-building examples
+            </h4>
+            <p style={{ color: "var(--pearl-text-muted)", fontSize: 13 }}>
+              Recognize each saved gesture in sequence, then compose the
+              sentence. These examples use the English gloss and do not claim
+              to represent full FSL grammar.
+            </p>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
+                gap: 8,
+              }}
+            >
+              {FSL_SENTENCE_FRAMES.map((frame) => (
+                <div
+                  key={frame.sentence}
+                  style={{
+                    padding: 10,
+                    borderRadius: 8,
+                    background: "var(--pearl-bg, #f8fafc)",
+                  }}
+                >
+                  <strong>{frame.sentence}</strong>
+                  <div style={{ marginTop: 4, fontSize: 12 }}>
+                    {frame.signs.join(" → ")}
+                  </div>
+                  <small style={{ color: "var(--pearl-text-muted)" }}>
+                    {frame.purpose}
+                  </small>
+                </div>
+              ))}
             </div>
           </div>
         </div>

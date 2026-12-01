@@ -26,7 +26,7 @@ export class FrameBuffer {
 // without requiring any external AI/API. Works 100% offline.
 // ---------------------------------------------------------------------------
 
-type WordRole = "subject" | "verb" | "object" | "adjective" | "greeting" | "interjection" | "question" | "negation" | "other";
+type WordRole = "subject" | "verb" | "object" | "adjective" | "greeting" | "interjection" | "question" | "negation" | "time" | "other";
 
 interface WordInfo {
   role: WordRole;
@@ -45,6 +45,12 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   we:      { role: "subject", baseForm: "we" },
   they:    { role: "subject", baseForm: "they" },
   it:      { role: "subject", baseForm: "it" },
+  my:      { role: "other", baseForm: "my" },
+  your:    { role: "other", baseForm: "your" },
+  his:     { role: "other", baseForm: "his" },
+  her:     { role: "other", baseForm: "her" },
+  our:     { role: "other", baseForm: "our" },
+  their:   { role: "other", baseForm: "their" },
 
   // ── Verbs ──
   am:      { role: "verb", baseForm: "am", verbForm: "am" },
@@ -79,6 +85,12 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   run:     { role: "verb", baseForm: "run", verbForm: "run" },
   feel:    { role: "verb", baseForm: "feel", verbForm: "feel" },
   understand: { role: "verb", baseForm: "understand", verbForm: "understand" },
+  ask:     { role: "verb", baseForm: "ask", verbForm: "ask" },
+  call:    { role: "verb", baseForm: "call", verbForm: "call" },
+  buy:     { role: "verb", baseForm: "buy", verbForm: "buy" },
+  bring:   { role: "verb", baseForm: "bring", verbForm: "bring" },
+  open:    { role: "verb", baseForm: "open", verbForm: "open" },
+  close:   { role: "verb", baseForm: "close", verbForm: "close" },
 
   // ── Adjectives / States ──
   hungry:  { role: "adjective", baseForm: "hungry" },
@@ -113,6 +125,15 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   busy:    { role: "adjective", baseForm: "busy" },
   bored:   { role: "adjective", baseForm: "bored" },
   lost:    { role: "adjective", baseForm: "lost" },
+  worried: { role: "adjective", baseForm: "worried" },
+  afraid:  { role: "adjective", baseForm: "afraid" },
+  confused:{ role: "adjective", baseForm: "confused" },
+  hurt:    { role: "adjective", baseForm: "hurt" },
+  full:    { role: "adjective", baseForm: "full" },
+  orange:  { role: "adjective", baseForm: "orange" },
+  purple:  { role: "adjective", baseForm: "purple" },
+  brown:   { role: "adjective", baseForm: "brown" },
+  pink:    { role: "adjective", baseForm: "pink" },
 
   // ── Objects / Nouns ──
   water:   { role: "object", baseForm: "water" },
@@ -134,12 +155,36 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   family:  { role: "object", baseForm: "family" },
   name:    { role: "object", baseForm: "name" },
   time:    { role: "object", baseForm: "time" },
-  morning: { role: "object", baseForm: "morning" },
-  afternoon: { role: "object", baseForm: "afternoon" },
-  evening: { role: "object", baseForm: "evening" },
-  today:   { role: "other", baseForm: "today" },
-  tomorrow: { role: "other", baseForm: "tomorrow" },
-  yesterday: { role: "other", baseForm: "yesterday" },
+  mother:  { role: "object", baseForm: "my mother" },
+  mom:     { role: "object", baseForm: "my mother" },
+  father:  { role: "object", baseForm: "my father" },
+  dad:     { role: "object", baseForm: "my father" },
+  brother: { role: "object", baseForm: "my brother" },
+  sister:  { role: "object", baseForm: "my sister" },
+  child:   { role: "object", baseForm: "child" },
+  student: { role: "object", baseForm: "student" },
+  nurse:   { role: "object", baseForm: "a nurse" },
+  police:  { role: "object", baseForm: "the police" },
+  neighbor:{ role: "object", baseForm: "neighbor" },
+  market:  { role: "object", baseForm: "market" },
+  store:   { role: "object", baseForm: "store" },
+  classroom:{ role: "object", baseForm: "classroom" },
+  library: { role: "object", baseForm: "library" },
+  church:  { role: "object", baseForm: "church" },
+  bus:     { role: "object", baseForm: "bus" },
+  jeepney:{ role: "object", baseForm: "jeepney" },
+  clinic:  { role: "object", baseForm: "clinic" },
+  pain:    { role: "object", baseForm: "pain" },
+  morning: { role: "time", baseForm: "morning" },
+  afternoon: { role: "time", baseForm: "afternoon" },
+  evening: { role: "time", baseForm: "evening" },
+  today:   { role: "time", baseForm: "today" },
+  tomorrow: { role: "time", baseForm: "tomorrow" },
+  yesterday: { role: "time", baseForm: "yesterday" },
+  now:     { role: "time", baseForm: "now" },
+  later:   { role: "time", baseForm: "later" },
+  soon:    { role: "time", baseForm: "soon" },
+  tonight: { role: "time", baseForm: "tonight" },
 
   // ── Greetings ──
   hello:   { role: "greeting", baseForm: "Hello" },
@@ -172,6 +217,7 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   who:     { role: "question", baseForm: "Who" },
   why:     { role: "question", baseForm: "Why" },
   how:     { role: "question", baseForm: "How" },
+  which:   { role: "question", baseForm: "Which" },
 
   // ── Direction/Location ──
   here:    { role: "other", baseForm: "here" },
@@ -205,6 +251,24 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   hindi:   { role: "negation", baseForm: "No" },
   pakiusap: { role: "other", baseForm: "please" },
   patawad: { role: "interjection", baseForm: "I'm sorry" },
+  nanay:   { role: "object", baseForm: "my mother" },
+  tatay:   { role: "object", baseForm: "my father" },
+  kapatid: { role: "object", baseForm: "sibling" },
+  bata:    { role: "object", baseForm: "child" },
+  kaibigan:{ role: "object", baseForm: "friend" },
+  guro:    { role: "object", baseForm: "teacher" },
+  estudyante: { role: "object", baseForm: "student" },
+  palengke:{ role: "object", baseForm: "market" },
+  tindahan:{ role: "object", baseForm: "store" },
+  simbahan:{ role: "object", baseForm: "church" },
+  kailangan: { role: "verb", baseForm: "need", verbForm: "need" },
+  gusto:   { role: "verb", baseForm: "want", verbForm: "want" },
+  pumunta: { role: "verb", baseForm: "go", verbForm: "go" },
+  masaya:  { role: "adjective", baseForm: "happy" },
+  malungkot:{ role: "adjective", baseForm: "sad" },
+  bughaw:  { role: "adjective", baseForm: "blue" },
+  berde:   { role: "adjective", baseForm: "green" },
+  dilaw:   { role: "adjective", baseForm: "yellow" },
   saan:    { role: "question", baseForm: "Where" },
   ano:     { role: "question", baseForm: "What" },
   kailan:  { role: "question", baseForm: "When" },
@@ -285,6 +349,16 @@ const WORD_REGISTRY: Record<string, WordInfo> = {
   breakfast: { role: "object", baseForm: "breakfast" },
   lunch:   { role: "object", baseForm: "lunch" },
   dinner:  { role: "object", baseForm: "dinner" },
+  one:     { role: "other", baseForm: "one" },
+  two:     { role: "other", baseForm: "two" },
+  three:   { role: "other", baseForm: "three" },
+  four:    { role: "other", baseForm: "four" },
+  five:    { role: "other", baseForm: "five" },
+  six:     { role: "other", baseForm: "six" },
+  seven:   { role: "other", baseForm: "seven" },
+  eight:   { role: "other", baseForm: "eight" },
+  nine:    { role: "other", baseForm: "nine" },
+  ten:     { role: "other", baseForm: "ten" },
   almusal: { role: "object", baseForm: "breakfast" },
   paniudto_n: { role: "object", baseForm: "lunch" },
 
@@ -355,6 +429,28 @@ function deduplicateWords(tokens: string[]): string[] {
   }
   return result;
 }
+
+function getTimePhrase(tokens: string[]): string {
+  return tokens
+    .filter((token) => WORD_REGISTRY[token]?.role === "time")
+    .map((token) => WORD_REGISTRY[token]?.baseForm ?? token)
+    .join(" ");
+}
+
+const PLACE_WORDS = new Set([
+  "school",
+  "home",
+  "house",
+  "hospital",
+  "bathroom",
+  "restroom",
+  "market",
+  "store",
+  "classroom",
+  "library",
+  "church",
+  "clinic",
+]);
 
 /**
  * Compose a natural English sentence from an array of sign word tokens.
@@ -435,7 +531,10 @@ export function buildSmartSentence(rawTokens: string[]): string {
     // Inject "is" if no verb present
     const hasVerb = restTokens.some(t => WORD_REGISTRY[t]?.role === "verb");
     if (!hasVerb && restWords.length > 0) {
-      return `${qWord} is the ${restWords.join(" ")}?`;
+      const needsArticle = !/^(my|your|his|her|our|their)\b/i.test(
+        restWords.join(" "),
+      );
+      return `${qWord} is ${needsArticle ? "the " : ""}${restWords.join(" ")}?`;
     }
     return `${qWord} ${restWords.join(" ")}?`;
   }
@@ -475,7 +574,8 @@ export function buildSmartSentence(rawTokens: string[]): string {
   if (subjectIdx !== -1 && objIdx !== -1 && verbIdx === -1 && adjIdx === -1) {
     const obj = WORD_REGISTRY[tokens[objIdx]]?.baseForm ?? tokens[objIdx];
     const needVerb = subject.toLowerCase() === "i" ? "need" : "needs";
-    return `${capitalize(subject)} ${needVerb} ${obj}.`;
+    const timePhrase = getTimePhrase(tokens);
+    return `${capitalize(subject)} ${needVerb} ${obj}${timePhrase ? ` ${timePhrase}` : ""}.`;
   }
 
   // Subject + adjective (e.g. "i hungry" → "I am hungry.")
@@ -491,7 +591,8 @@ export function buildSmartSentence(rawTokens: string[]): string {
       const obj = WORD_REGISTRY[tokens[objIdx]]?.baseForm ?? tokens[objIdx];
       return `${capitalize(subject)} ${toBeVerb} ${adj} for ${obj}${punct}`;
     }
-    return `${capitalize(subject)} ${toBeVerb} ${adj}${punct}`;
+    const timePhrase = getTimePhrase(tokens);
+    return `${capitalize(subject)} ${toBeVerb} ${adj}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
   }
 
   // Subject + verb + object (e.g. "i need water" → "I need water.")
@@ -502,8 +603,12 @@ export function buildSmartSentence(rawTokens: string[]): string {
 
     // Collect remaining tokens after verb as the object/complement
     const afterVerb = tokens.slice(verbIdx + 1);
+    const timePhrase = getTimePhrase(afterVerb);
+    const complementTokens = afterVerb.filter(
+      (token) => WORD_REGISTRY[token]?.role !== "time",
+    );
 
-    let complement = afterVerb
+    let complement = complementTokens
       .filter(t => t !== tokens[subjectIdx])
       .map(t => {
         const inf = WORD_REGISTRY[t];
@@ -515,8 +620,27 @@ export function buildSmartSentence(rawTokens: string[]): string {
       })
       .join(" ");
 
+    if (
+      verbWord === "go" &&
+      complementTokens.length > 0 &&
+      PLACE_WORDS.has(complementTokens[0])
+    ) {
+      const place = WORD_REGISTRY[complementTokens[0]]?.baseForm ?? complementTokens[0];
+      complement = `${place === "home" ? "" : "to "}${place}${complementTokens
+        .slice(1)
+        .map((token) => ` ${WORD_REGISTRY[token]?.baseForm ?? token}`)
+        .join("")}`;
+    }
+
     // Adjective complement without explicit "am/is/are"
-    if (!isToBeVerb && adjIdx !== -1 && adjIdx > verbIdx) {
+    if (
+      !isToBeVerb &&
+      adjIdx !== -1 &&
+      adjIdx > verbIdx &&
+      complementTokens.some(
+        (token) => WORD_REGISTRY[token]?.role !== "adjective",
+      )
+    ) {
       const adj = WORD_REGISTRY[tokens[adjIdx]]?.baseForm ?? tokens[adjIdx];
       complement = complement.replace(adj, `and ${adj}`);
     }
@@ -529,28 +653,38 @@ export function buildSmartSentence(rawTokens: string[]): string {
         const inf = WORD_REGISTRY[t];
         return inf?.role === "verb" ? "to " + (inf.verbForm ?? t) : (inf?.baseForm ?? t);
       }).join(" ");
-      return `${capitalize(subject)} ${verbWord} ${restStr}${punct}`;
+      return `${capitalize(subject)} ${verbWord} ${restStr}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
     }
 
     if (!complement) {
-      return `${capitalize(subject)} ${verbWord}${punct}`;
+      return `${capitalize(subject)} ${verbWord}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
     }
 
     if (isToBeVerb) {
-      return `${capitalize(subject)} ${verbWord} ${complement}${punct}`;
+      return `${capitalize(subject)} ${verbWord} ${complement}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
     }
 
-    return `${capitalize(subject)} ${verbWord} ${complement}${punct}`;
+    return `${capitalize(subject)} ${verbWord} ${complement}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
   }
 
   // ── Pattern 6: verb + object without explicit subject (e.g. "need water") ─
   if (subjectIdx === -1 && verbIdx !== -1) {
     const verbWord = WORD_REGISTRY[tokens[verbIdx]]?.verbForm ?? tokens[verbIdx];
-    const afterVerb = tokens.slice(verbIdx + 1).map(t => WORD_REGISTRY[t]?.baseForm ?? t).join(" ");
+    const afterTokens = tokens.slice(verbIdx + 1);
+    const timePhrase = getTimePhrase(afterTokens);
+    const afterVerb = afterTokens
+      .filter((token) => WORD_REGISTRY[token]?.role !== "time")
+      .map(t => WORD_REGISTRY[t]?.baseForm ?? t)
+      .join(" ");
+    const placeToken = afterTokens.find((token) => PLACE_WORDS.has(token));
+    const placePhrase =
+      verbWord === "go" && placeToken
+        ? `${placeToken === "home" ? "" : "to "}${WORD_REGISTRY[placeToken]?.baseForm ?? placeToken}`
+        : afterVerb;
     if (afterVerb) {
-      return `I ${verbWord} ${afterVerb}${punct}`;
+      return `I ${verbWord} ${placePhrase}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
     }
-    return `I ${verbWord}${punct}`;
+    return `I ${verbWord}${timePhrase ? ` ${timePhrase}` : ""}${punct}`;
   }
 
   // ── Pattern 7: adjective only (no subject, no verb) ──────────────────────

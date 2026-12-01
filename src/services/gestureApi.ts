@@ -18,6 +18,8 @@ export interface GestureData {
   sequence?: any[];
   frameCount?: number;
   description?: string;
+  translations?: Record<string, string>;
+  aliases?: string[];
   // Public URL of the cropped hand-shape image for this recording, if one
   // was captured (see handCrop.ts + AdminSignRecorder.tsx). Optional —
   // absent for recordings made before CNN Phase 1, or if capture failed.
@@ -40,6 +42,8 @@ export async function saveGesture(data: GestureData): Promise<GestureResponse> {
         sequence: data.sequence ?? [],
         frameCount: data.frameCount ?? data.sequence?.length ?? 0,
         description: data.description ?? "",
+        translations: data.translations ?? {},
+        aliases: data.aliases ?? [],
         handCropUrl: data.handCropUrl,
       },
       {

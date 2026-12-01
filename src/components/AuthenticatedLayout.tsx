@@ -51,7 +51,7 @@ const AuthenticatedLayout = ({
         </button>
         <div className="authenticated-layout__mobile-brand">
           <span className="authenticated-layout__logo">FSL</span>
-          <span>Hand Gesture</span>
+          <span>FSL Tutorial</span>
         </div>
         <span className="authenticated-layout__mobile-role">
           {user?.role}
@@ -76,8 +76,8 @@ const AuthenticatedLayout = ({
         <div className="authenticated-layout__brand">
           <span className="authenticated-layout__logo">FSL</span>
           <span>
-            <strong>Hand Gesture</strong>
-            <small>Sign language tools</small>
+            <strong>FSL Tutorial</strong>
+            <small>Sign language learning</small>
           </span>
         </div>
 
