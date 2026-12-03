@@ -88,6 +88,39 @@ test("frameToFrameDistance: a numeric difference increases the score", () => {
   });
   assert.ok(frameToFrameDistance(a, b, stats, globalStats) > 0);
 });
+test("face shape differences are ignored while facial articulation is compared", () => {
+  const stats = neutralWordStats();
+  const globalStats = neutralGlobalStats();
+  const baseline = frame();
+  const differentFaceShape = frame({
+    brow_furrow: 0.8,
+    mouth_width: 1.2,
+  });
+  const differentExpression = frame({ eye_open: 0.2, mouth_open: 0.1 });
+
+  assert.equal(
+    frameToFrameDistance(baseline, differentFaceShape, stats, globalStats),
+    0,
+  );
+  assert.ok(
+    frameToFrameDistance(baseline, differentExpression, stats, globalStats) > 0,
+  );
+});
+test("legacy recordings without eye landmarks remain comparable", () => {
+  const legacy = frame();
+  delete legacy.eye_open;
+  const current = frame({ eye_open: 0.3 });
+  const globalStats = buildGlobalStats([{ word: "legacy", features: legacy }]);
+  const stats = buildWordStats(
+    "legacy",
+    [{ word: "legacy", features: legacy }],
+    globalStats,
+  );
+
+  assert.equal(stats.numericMean.eye_open, undefined);
+  assert.equal(frameDistance(current, stats, globalStats), 0);
+  assert.equal(frameToFrameDistance(legacy, current, stats, globalStats), 0);
+});
 test("frameToFrameDistance: a boolean flag mismatch adds a fixed penalty", () => {
   const stats = neutralWordStats();
   const globalStats = neutralGlobalStats();

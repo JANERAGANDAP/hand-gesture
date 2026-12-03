@@ -43,55 +43,61 @@ export interface GestureFeatures {
   right_palm_normal_y: number;
   right_palm_normal_z: number;
   brow_raise: number;
-  brow_furrow: number;
+  eye_open: number;
   mouth_open: number;
-  mouth_width: number;
   featureVector: number[];
 }
 const ZERO_FACE_FEATURES = {
   brow_raise: 0,
-  brow_furrow: 0,
+  eye_open: 0,
   mouth_open: 0,
-  mouth_width: 0,
 };
 function extractFaceFeatures(face: any[] = []) {
   if (!Array.isArray(face) || face.length < 468) {
     return ZERO_FACE_FEATURES;
   }
   const leftEyeOuter = safePoint(face, 33);
+  const leftEyeInner = safePoint(face, 133);
   const rightEyeOuter = safePoint(face, 263);
+  const rightEyeInner = safePoint(face, 362);
   const leftEyeTop = safePoint(face, 159);
+  const leftEyeBottom = safePoint(face, 145);
   const rightEyeTop = safePoint(face, 386);
+  const rightEyeBottom = safePoint(face, 374);
   const leftBrow = safePoint(face, 105);
   const rightBrow = safePoint(face, 334);
-  const leftBrowInner = safePoint(face, 55);
-  const rightBrowInner = safePoint(face, 285);
   const lipTop = safePoint(face, 13);
   const lipBottom = safePoint(face, 14);
-  const mouthLeft = safePoint(face, 61);
-  const mouthRight = safePoint(face, 291);
-  if (!leftEyeOuter || !rightEyeOuter) {
+  if (
+    !leftEyeOuter ||
+    !leftEyeInner ||
+    !rightEyeOuter ||
+    !rightEyeInner
+  ) {
     return ZERO_FACE_FEATURES;
   }
   const faceWidth = Math.max(distance(leftEyeOuter, rightEyeOuter), 0.001);
+  const leftEyeWidth = Math.max(distance(leftEyeOuter, leftEyeInner), 0.001);
+  const rightEyeWidth = Math.max(distance(rightEyeOuter, rightEyeInner), 0.001);
+  const eyeOpenLeft =
+    leftEyeTop && leftEyeBottom
+      ? distance(leftEyeTop, leftEyeBottom) / leftEyeWidth
+      : 0;
+  const eyeOpenRight =
+    rightEyeTop && rightEyeBottom
+      ? distance(rightEyeTop, rightEyeBottom) / rightEyeWidth
+      : 0;
   const browRaiseLeft =
     leftBrow && leftEyeTop ? distance(leftBrow, leftEyeTop) / faceWidth : 0;
   const browRaiseRight =
     rightBrow && rightEyeTop ? distance(rightBrow, rightEyeTop) / faceWidth : 0;
   const browRaise = (browRaiseLeft + browRaiseRight) / 2;
-  const browFurrow =
-    leftBrowInner && rightBrowInner
-      ? distance(leftBrowInner, rightBrowInner) / faceWidth
-      : 0;
   const mouthOpen =
     lipTop && lipBottom ? distance(lipTop, lipBottom) / faceWidth : 0;
-  const mouthWidth =
-    mouthLeft && mouthRight ? distance(mouthLeft, mouthRight) / faceWidth : 0;
   return {
     brow_raise: Number(browRaise.toFixed(4)),
-    brow_furrow: Number(browFurrow.toFixed(4)),
+    eye_open: Number(((eyeOpenLeft + eyeOpenRight) / 2).toFixed(4)),
     mouth_open: Number(mouthOpen.toFixed(4)),
-    mouth_width: Number(mouthWidth.toFixed(4)),
   };
 }
 function safePoint(landmarks: any[] | undefined, index: number): Point | null {
@@ -285,11 +291,12 @@ export function extractFeatures(
   ) {
     return null;
   }
-  const nose = safePoint(pose, 0) ?? {
+  const poseNose = safePoint(pose, 0) ?? {
     x: (leftShoulder.x + rightShoulder.x) / 2,
     y: (leftShoulder.y + rightShoulder.y) / 2,
     z: (leftShoulder.z + rightShoulder.z) / 2,
   };
+  const nose = safePoint(face, 1) ?? poseNose;
   const shoulderWidth = Math.max(distance(leftShoulder, rightShoulder), 0.001);
   const leftHandState = detectHandState(leftHand);
   const rightHandState = detectHandState(rightHand);
@@ -360,9 +367,8 @@ export function extractFeatures(
     rightHandState.palmNormal.y,
     rightHandState.palmNormal.z,
     faceFeatures.brow_raise,
-    faceFeatures.brow_furrow,
+    faceFeatures.eye_open,
     faceFeatures.mouth_open,
-    faceFeatures.mouth_width,
   ];
   return {
     left_elbow_angle: Math.round(leftElbowAngle),
@@ -420,9 +426,8 @@ export function extractFeatures(
     right_palm_normal_y: Number(rightHandState.palmNormal.y.toFixed(4)),
     right_palm_normal_z: Number(rightHandState.palmNormal.z.toFixed(4)),
     brow_raise: faceFeatures.brow_raise,
-    brow_furrow: faceFeatures.brow_furrow,
+    eye_open: faceFeatures.eye_open,
     mouth_open: faceFeatures.mouth_open,
-    mouth_width: faceFeatures.mouth_width,
     featureVector,
   };
 }

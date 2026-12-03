@@ -16,8 +16,9 @@ export function sequenceSummaryDistance(
     const a = live[i] ?? live[live.length - 1];
     const b = stored[i] ?? stored[stored.length - 1];
     for (const key of NUMERIC_FEATURE_KEYS) {
-      const av = Number(a?.[key] ?? 0);
-      const bv = Number(b?.[key] ?? 0);
+      const av = a?.[key];
+      const bv = b?.[key];
+      if (!Number.isFinite(av) || !Number.isFinite(bv)) continue;
       total += Math.abs(av - bv) * 0.7;
     }
     for (const key of BOOLEAN_FEATURE_KEYS) {

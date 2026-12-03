@@ -23,6 +23,7 @@ interface Activity {
   dueAt: string | null;
   gestures: { gesture: ClassGesture }[];
   attempts: { studentId: number; gestureId: number }[];
+  verifications: { studentId: number }[];
 }
 
 interface Classroom {
@@ -274,6 +275,26 @@ function normalizeGestureWord(word: string) {
     .replace(/[^a-z0-9]/g, "");
 }
 
+function filterGestureChoices(gestures: GestureChoice[], query: string) {
+  const normalizedQuery = normalizeGestureWord(query);
+  return normalizedQuery
+    ? gestures.filter((gesture) =>
+        normalizeGestureWord(gesture.word).includes(normalizedQuery),
+      )
+    : gestures;
+}
+
+function hasStudentProgress(activity: Activity) {
+  return activity.attempts.length > 0 || activity.verifications.length > 0;
+}
+
+function learnerHasProgress(classroom: Classroom, studentId: number) {
+  return classroom.activities.some((activity) =>
+    activity.attempts.some((attempt) => attempt.studentId === studentId) ||
+    activity.verifications.some((verification) => verification.studentId === studentId),
+  );
+}
+
 const ClassroomPage = () => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -286,6 +307,7 @@ const ClassroomPage = () => {
   const [activityFilters, setActivityFilters] = useState<Record<number, "recent" | "previous">>({});
   const [activityTitles, setActivityTitles] = useState<Record<number, string>>({});
   const [selectedGestures, setSelectedGestures] = useState<Record<number, number[]>>({});
+  const [gestureSearches, setGestureSearches] = useState<Record<number, string>>({});
   const [selectedPresets, setSelectedPresets] = useState<Record<number, string>>({});
   const [availableTimes, setAvailableTimes] = useState<Record<number, string>>({});
   const [dueTimes, setDueTimes] = useState<Record<number, string>>({});
@@ -423,7 +445,7 @@ const ClassroomPage = () => {
 
   const deleteClassroom = async (classroom: Classroom) => {
     const confirmed = window.confirm(
-      `Delete "${classroom.name}"? This also removes its class enrollments, activities, and activity progress.`,
+      `Delete "${classroom.name}"? Classes with student progress cannot be deleted.`,
     );
     if (!confirmed) return;
 
@@ -503,7 +525,7 @@ const ClassroomPage = () => {
 
   const deleteActivity = async (classroom: Classroom, activity: Activity) => {
     const confirmed = window.confirm(
-      `Delete "${activity.title}" from "${classroom.name}"? Student progress for this activity will also be deleted.`,
+      `Delete "${activity.title}" from "${classroom.name}"? Activities with student progress cannot be deleted.`,
     );
     if (!confirmed) return;
 
@@ -623,7 +645,10 @@ const ClassroomPage = () => {
                   <button
                     type="button"
                     className="classroom-page__danger-button"
-                    disabled={busy}
+                    disabled={busy || classroom.activities.some(hasStudentProgress)}
+                    title={classroom.activities.some(hasStudentProgress)
+                      ? "Classes with student progress cannot be deleted."
+                      : undefined}
                     onClick={() => void deleteClassroom(classroom)}
                   >
                     Delete class
@@ -681,8 +706,58 @@ const ClassroomPage = () => {
                       }));
                     }}
                   />
+                  <label className="classroom-page__gesture-search">
+                    Search signs
+                    <input
+                      className="pearl-input"
+                      type="search"
+                      placeholder="Type a sign name"
+                      aria-label={`Search signs for ${classroom.name} activity`}
+                      value={gestureSearches[classroom.id] ?? ""}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        setGestureSearches((values) => ({
+                          ...values,
+                          [classroom.id]: value,
+                        }));
+                      }}
+                    />
+                  </label>
+                  <div className="classroom-page__gesture-selection">
+                    <strong>
+                      {(selectedGestures[classroom.id] ?? []).length} selected
+                    </strong>
+                    <div
+                      className="classroom-page__selected-gestures"
+                      role="group"
+                      aria-label="Selected signs"
+                    >
+                      {(selectedGestures[classroom.id] ?? []).map((gestureId) => {
+                        const gesture = gestures.find((item) => item.id === gestureId);
+                        if (!gesture) return null;
+                        return (
+                          <button
+                            type="button"
+                            key={gesture.id}
+                            aria-label={`Remove ${gesture.word} from activity`}
+                            onClick={() => setSelectedGestures((values) => ({
+                              ...values,
+                              [classroom.id]: (values[classroom.id] ?? []).filter(
+                                (id) => id !== gesture.id,
+                              ),
+                            }))}
+                          >
+                            {gesture.word} <span aria-hidden="true">×</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div className="classroom-page__gesture-list">
-                    {gestures.map((gesture) => (
+                    {filterGestureChoices(
+                      gestures,
+                      gestureSearches[classroom.id] ?? "",
+                    ).map((gesture) => (
                       <label key={gesture.id}>
                         <input
                           type="checkbox"
@@ -701,6 +776,10 @@ const ClassroomPage = () => {
                       </label>
                     ))}
                     {gestures.length === 0 && <span>No active gestures are available yet.</span>}
+                    {gestures.length > 0 && filterGestureChoices(
+                      gestures,
+                      gestureSearches[classroom.id] ?? "",
+                    ).length === 0 && <span>No signs match your search.</span>}
                   </div>
                   {selectedPresets[classroom.id] && !(selectedGestures[classroom.id]?.length) && (
                     <p className="classroom-page__preset-help">No preset signs are trained yet. Select gestures manually from the list.</p>
@@ -783,7 +862,10 @@ const ClassroomPage = () => {
                               <button
                                 type="button"
                                 className="classroom-page__danger-button"
-                                disabled={busy}
+                                disabled={busy || learnerHasProgress(classroom, student.id)}
+                                title={learnerHasProgress(classroom, student.id)
+                                  ? "Students with saved progress cannot be removed."
+                                  : undefined}
                                 aria-label={`Remove ${student.name} from ${classroom.name}`}
                                 onClick={() => void removeStudent(classroom, student)}
                               >
@@ -827,7 +909,10 @@ const ClassroomPage = () => {
                       <button
                         type="button"
                         className="classroom-page__danger-button classroom-page__activity-delete"
-                        disabled={busy}
+                        disabled={busy || hasStudentProgress(activity)}
+                        title={hasStudentProgress(activity)
+                          ? "Activities with student progress cannot be deleted."
+                          : undefined}
                         aria-label={`Delete ${activity.title}`}
                         onClick={() => void deleteActivity(classroom, activity)}
                       >

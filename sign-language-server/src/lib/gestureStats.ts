@@ -26,9 +26,8 @@ export const NUMERIC_FEATURE_KEYS = [
   "right_palm_normal_y",
   "right_palm_normal_z",
   "brow_raise",
-  "brow_furrow",
+  "eye_open",
   "mouth_open",
-  "mouth_width",
 ] as const;
 export const BOOLEAN_FEATURE_KEYS = [
   "left_hand_open",
@@ -119,7 +118,7 @@ export interface WordStats {
   // (see gesture.routes.ts) so this can safely be a single per-word value.
   gestureType: "static" | "dynamic";
   sampleCount: number;
-  numericMean: Record<string, number>;
+  numericMean: Record<string, number | undefined>;
   numericStd: Record<string, number>;
   booleanTrueRate: Record<string, number>;
   fingerTrueRate: {
@@ -204,12 +203,17 @@ export function buildWordStats(
     String(rows[0]?.gestureType ?? "dynamic").toLowerCase() === "static"
       ? "static"
       : "dynamic";
-  const numericMean: Record<string, number> = {};
+  const numericMean: Record<string, number | undefined> = {};
   const numericStd: Record<string, number> = {};
   for (const key of NUMERIC_FEATURE_KEYS) {
     const values = samples
       .map((s) => Number(s?.[key]))
       .filter((v) => Number.isFinite(v));
+    if (!values.length) {
+      numericMean[key] = undefined;
+      numericStd[key] = EPS;
+      continue;
+    }
     const avg = mean(values);
     numericMean[key] = avg;
     numericStd[key] = std(values, avg);
@@ -396,9 +400,18 @@ export function frameDistance(
 ): number {
   let total = 0;
   for (const key of NUMERIC_FEATURE_KEYS) {
-    const value = Number(current?.[key]) || 0;
+    const value = current?.[key];
+    const trainedMean = stats.numericMean[key];
+    if (
+      typeof value !== "number" ||
+      !Number.isFinite(value) ||
+      typeof trainedMean !== "number" ||
+      !Number.isFinite(trainedMean)
+    ) {
+      continue;
+    }
     const scale = globalStats.numericStd[key] || EPS;
-    const z = (value - stats.numericMean[key]) / scale;
+    const z = (value - trainedMean) / scale;
     total += z * z;
   }
   for (const key of BOOLEAN_FEATURE_KEYS) {
@@ -509,8 +522,9 @@ export function frameToFrameDistance(
 ): number {
   let total = 0;
   for (const key of NUMERIC_FEATURE_KEYS) {
-    const av = Number(a?.[key]) || 0;
-    const bv = Number(b?.[key]) || 0;
+    const av = a?.[key];
+    const bv = b?.[key];
+    if (!Number.isFinite(av) || !Number.isFinite(bv)) continue;
     const scale = globalStats.numericStd[key] || EPS;
     const z = (av - bv) / scale;
     total += z * z;

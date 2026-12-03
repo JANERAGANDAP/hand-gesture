@@ -58,6 +58,12 @@ test("a boolean hand-open mismatch is penalized", () => {
     "differing left_hand_open must increase the distance",
   );
 });
+test("legacy sequences without eye landmarks are not penalized", () => {
+  const legacy = frame(5);
+  const current = { ...legacy, eye_open: 0.3 };
+
+  assert.equal(sequenceSummaryDistance([legacy], [current]), 0);
+});
 test("sequences longer than 6 frames only compare the last 6", () => {
   const longB = [
     frame(1),

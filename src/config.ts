@@ -25,9 +25,7 @@ if (!isDevelopmentBuild && configuredApiRootIsLoopback) {
 export const API_ROOT =
   configuredApiRoot && (isDevelopmentBuild || !configuredApiRootIsLoopback)
     ? configuredApiRoot
-    : isDevelopmentBuild
-      ? "http://localhost:3001"
-      : "";
+    : "";
 
 export const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || "";

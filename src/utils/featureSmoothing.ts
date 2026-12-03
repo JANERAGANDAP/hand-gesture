@@ -24,9 +24,8 @@ const NUMERIC_FEATURE_KEYS = [
   "right_palm_normal_y",
   "right_palm_normal_z",
   "brow_raise",
-  "brow_furrow",
+  "eye_open",
   "mouth_open",
-  "mouth_width",
 ] as const;
 type NumericKey = (typeof NUMERIC_FEATURE_KEYS)[number];
 

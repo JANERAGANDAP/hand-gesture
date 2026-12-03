@@ -318,13 +318,44 @@
 }
 
 .classroom-page__preset-label,
-.classroom-page__schedule-label {
+.classroom-page__schedule-label,
+.classroom-page__gesture-search {
   display: grid;
   gap: 6px;
   margin: 9px 0;
   color: var(--pearl-text-muted, #6b7280);
   font-size: 11px;
   font-weight: 700;
+}
+
+.classroom-page__gesture-selection {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 8px;
+  color: var(--pearl-text-muted, #6b7280);
+  font-size: 11px;
+}
+
+.classroom-page__selected-gestures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 76px;
+  overflow: auto;
+}
+
+.classroom-page__selected-gestures button {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid rgba(54, 75, 122, 0.13);
+  border-radius: 999px;
+  background: #edf1ff;
+  color: #405b97;
+  font-size: 10px;
+}
+
+.classroom-page__selected-gestures button span {
+  margin-left: 3px;
 }
 
 .classroom-page__preset-help {
@@ -334,10 +365,9 @@
 }
 
 .classroom-page__gesture-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  max-height: 130px;
+  display: grid;
+  gap: 5px;
+  max-height: 180px;
   overflow: auto;
   margin-bottom: 12px;
   padding: 10px;

@@ -47,6 +47,10 @@ router.get("/", async (req: AuthedRequest, res) => {
               where: req.user?.role === "TEACHER" ? undefined : { studentId: id },
               select: { studentId: true, gestureId: true, completedAt: true },
             },
+            verifications: {
+              where: req.user?.role === "TEACHER" ? undefined : { studentId: id },
+              select: { studentId: true },
+            },
           },
           orderBy: { createdAt: "desc" },
         },
@@ -172,10 +176,28 @@ router.delete("/:classroomId", requireRole("TEACHER"), async (req: AuthedRequest
     return res.status(400).json({ success: false, error: "A valid class is required" });
   }
   try {
-    const deleted = await prisma.classroom.deleteMany({
-      where: { id: classroomId, teacherId },
-    });
-    if (!deleted.count) return res.status(404).json({ success: false, error: "Class not found" });
+    const result = await prisma.$transaction(async (tx) => {
+      const classroom = await tx.classroom.findFirst({
+        where: { id: classroomId, teacherId },
+        select: { id: true },
+      });
+      if (!classroom) return "not-found";
+
+      const [attemptCount, verificationCount] = await Promise.all([
+        tx.practiceAttempt.count({ where: { activity: { classroomId } } }),
+        tx.practiceVerification.count({ where: { activity: { classroomId } } }),
+      ]);
+      if (attemptCount || verificationCount) return "has-progress";
+
+      const deleted = await tx.classroom.deleteMany({
+        where: { id: classroomId, teacherId },
+      });
+      return deleted.count ? "deleted" : "not-found";
+    }, { isolationLevel: "Serializable" });
+    if (result === "not-found") return res.status(404).json({ success: false, error: "Class not found" });
+    if (result === "has-progress") {
+      return res.status(409).json({ success: false, error: "This class has student progress and cannot be deleted" });
+    }
     return res.json({ success: true });
   } catch (error) {
     console.error("Delete classroom error:", error);
@@ -248,10 +270,24 @@ router.delete("/:classroomId/students/:studentId", requireRole("TEACHER"), async
     });
     if (!classroom) return res.status(404).json({ success: false, error: "Class not found" });
 
-    const removed = await prisma.classEnrollment.deleteMany({
-      where: { classroomId, studentId },
-    });
-    if (!removed.count) return res.status(404).json({ success: false, error: "Student is not enrolled in this class" });
+    const result = await prisma.$transaction(async (tx) => {
+      const [attemptCount, verificationCount] = await Promise.all([
+        tx.practiceAttempt.count({ where: { studentId, activity: { classroomId } } }),
+        tx.practiceVerification.count({ where: { studentId, activity: { classroomId } } }),
+      ]);
+      if (attemptCount || verificationCount) return "has-progress";
+
+      const removed = await tx.classEnrollment.deleteMany({
+        where: { classroomId, studentId },
+      });
+      return removed.count ? "removed" : "not-enrolled";
+    }, { isolationLevel: "Serializable" });
+    if (result === "has-progress") {
+      return res.status(409).json({ success: false, error: "A student with saved progress cannot be removed from this class" });
+    }
+    if (result === "not-enrolled") {
+      return res.status(404).json({ success: false, error: "Student is not enrolled in this class" });
+    }
     return res.json({ success: true });
   } catch (error) {
     console.error("Remove student from classroom error:", error);
@@ -349,10 +385,28 @@ router.delete("/:classroomId/activities/:activityId", requireRole("TEACHER"), as
     });
     if (!classroom) return res.status(404).json({ success: false, error: "Class not found" });
 
-    const deleted = await prisma.learningActivity.deleteMany({
-      where: { id: activityId, classroomId },
-    });
-    if (!deleted.count) return res.status(404).json({ success: false, error: "Activity not found in this class" });
+    const result = await prisma.$transaction(async (tx) => {
+      const activity = await tx.learningActivity.findFirst({
+        where: { id: activityId, classroomId },
+        select: { id: true },
+      });
+      if (!activity) return "not-found";
+
+      const [attemptCount, verificationCount] = await Promise.all([
+        tx.practiceAttempt.count({ where: { activityId } }),
+        tx.practiceVerification.count({ where: { activityId } }),
+      ]);
+      if (attemptCount || verificationCount) return "has-progress";
+
+      const deleted = await tx.learningActivity.deleteMany({
+        where: { id: activityId, classroomId },
+      });
+      return deleted.count ? "deleted" : "not-found";
+    }, { isolationLevel: "Serializable" });
+    if (result === "not-found") return res.status(404).json({ success: false, error: "Activity not found in this class" });
+    if (result === "has-progress") {
+      return res.status(409).json({ success: false, error: "This activity has student progress and cannot be deleted" });
+    }
     return res.json({ success: true });
   } catch (error) {
     console.error("Delete learning activity error:", error);
