@@ -18,7 +18,8 @@ import {
 import { loadHolisticScript } from "../../utils/holisticLoader";
 import { drawSkeleton } from "../../utils/drawSkeleton";
 import FingerStatus from "./FingerStatus";
-const RECOGNITION_REQUEST_INTERVAL_MS = 750;
+const RECOGNITION_REQUEST_INTERVAL_MS =
+  RECOGNITION_UI_CONFIG.MIN_RECOGNIZE_INTERVAL_MS;
 function normalizeConfidence(raw: number): number {
   const value = raw > 1 ? raw / 100 : raw;
   return Math.max(0, Math.min(1, value));
@@ -184,10 +185,10 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
             `https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/${file.replace(/^\/+/, "")}`,
         });
         holistic.setOptions({
-          modelComplexity: 1,
+          modelComplexity: 0,
           smoothLandmarks: true,
-          minDetectionConfidence: 0.5,
-          minTrackingConfidence: 0.5,
+          minDetectionConfidence: 0.35,
+          minTrackingConfidence: 0.35,
         });
       } catch (error) {
         console.error("MediaPipe Holistic failed to load:", error);
@@ -248,11 +249,9 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
           lastWordRef.current = word;
           lastWordTimeRef.current = now2;
           setPreviewWord(null);
-          if (sentenceBufferRef.current[sentenceBufferRef.current.length - 1] !== word) {
-            const updated = [...sentenceBufferRef.current, word];
-            sentenceBufferRef.current = updated;
-            setSentence(updated);
-          }
+          const updated = [...sentenceBufferRef.current, word];
+          sentenceBufferRef.current = updated;
+          setSentence(updated);
           onWordDetectedRef.current?.(word, languageRef.current);
           showToastRef.current(`Recognized: ${word}`, "success");
         } else if (result?.warning !== "rate_limited") {
@@ -266,6 +265,13 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
               result.trainingWord
                 ? `“${result.trainingWord}” needs ${remaining} more recording${remaining === 1 ? "" : "s"} before it can be recognized.`
                 : "Saved gesture recordings are still being prepared for recognition.",
+            );
+          } else if (
+            result?.reason === "low_confidence" ||
+            result?.reason === "low_match"
+          ) {
+            setRecognitionHint(
+              "Sign tracked, but it doesn't match a saved sign confidently yet. Try a clear view or record more examples.",
             );
           } else if (result?.reason === "request_failed") {
             setRecognitionHint(
@@ -414,6 +420,8 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
         );
       }, 20000);
       try {
+        await holistic.initialize();
+        if (stopped) return;
         const video = videoRef.current;
         if (!video) throw new Error("Camera preview is unavailable");
         cameraStream = await openCameraStream(video, selectedDeviceId);
@@ -562,7 +570,13 @@ const VideoViewport: React.FC<VideoViewportProps> = ({
           </div>
         )}
 
-        <div style={styles.confidenceBadge(confidence)}>{confidence}%</div>
+        <div
+          aria-label={`Gesture match confidence: ${confidence}%`}
+          title="Match confidence, not hand-detection status"
+          style={styles.confidenceBadge(confidence)}
+        >
+          Match {confidence}%
+        </div>
         {modelStatus === "ready" && (
           <div style={styles.handStatus}>
             {handVisible ? "Hand landmarks detected" : "Show your hand in view"}

@@ -210,7 +210,7 @@ const AdminSignRecorder: React.FC = () => {
     rightDetected: false,
   });
   const fingerStateSignatureRef = useRef("");
-  const [batchCount, setBatchCount] = useState(5);
+  const [batchCount, setBatchCount] = useState(RECOMMENDED_RECORDINGS);
   const [batchInterval, setBatchInterval] = useState(4);
   const [batchProgress, setBatchProgress] = useState<{
     saved: number;
@@ -1575,7 +1575,7 @@ const AdminSignRecorder: React.FC = () => {
 
             <div style={styles.batchOptions}>
               <label style={styles.batchField}>
-                <span>Auto-register total takes (1–10)</span>
+                <span>Total takes to auto-record (includes this take)</span>
                 <select
                   value={batchCount}
                   disabled={isSaving || Boolean(batchProgress)}
@@ -1608,12 +1608,27 @@ const AdminSignRecorder: React.FC = () => {
               </label>
             </div>
             <p style={styles.modalTip}>
-              The current take counts as the first. Each automatic take uses the same
-              word, type, translations, and aliases and still requires a successful
-              consistency check and save.
+              The current take is first. The remaining takes start and save
+              automatically with the same word, type, translations, and aliases;
+              no more button presses are needed.
             </p>
 
             <div style={styles.modalActions}>
+              {batchCount > 1 && (
+                <button
+                  type="button"
+                  onClick={beginAutoBatch}
+                  disabled={isSaving}
+                  style={{
+                    ...styles.modalSaveBtn,
+                    ...(isSaving ? styles.modalSaveBtnDisabled : {}),
+                  }}
+                >
+                  {isSaving
+                    ? "Saving..."
+                    : `Save & auto-record ${batchCount} takes`}
+                </button>
+              )}
               <button
                 onClick={() => {
                   stopAutoBatch();
@@ -1646,19 +1661,6 @@ const AdminSignRecorder: React.FC = () => {
               >
                 {isSaving ? "Saving..." : "Save Gesture"}
               </button>
-              {batchCount > 1 && (
-                <button
-                  type="button"
-                  onClick={beginAutoBatch}
-                  disabled={isSaving}
-                  style={{
-                    ...styles.modalSaveBtn,
-                    ...(isSaving ? styles.modalSaveBtnDisabled : {}),
-                  }}
-                >
-                  {isSaving ? "Saving..." : `Save & Auto-register ${batchCount} takes`}
-                </button>
-              )}
               <button
                 onClick={() => {
                   stopAutoBatch();

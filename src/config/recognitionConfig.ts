@@ -7,9 +7,9 @@ export const RECOGNITION_UI_CONFIG = {
   // Keep the client gate aligned with that server threshold, otherwise valid
   // backend matches in the 45-79% range are discarded before they reach text.
   CONFIDENCE_THRESHOLD: 0.45,
-  DETECTION_STABILITY_MS: 500,
+  DETECTION_STABILITY_MS: 300,
   SPEECH_COOLDOWN_MS: 2500,
-  REPEAT_DEBOUNCE_MS: 700,
+  REPEAT_DEBOUNCE_MS: 250,
   WORD_TRANSITION_DEBOUNCE_MS: 250,
   MOVEMENT_ENTRY_STREAK: 2,
   // How long (ms) recognition stays active after the last detected
@@ -19,7 +19,7 @@ export const RECOGNITION_UI_CONFIG = {
   MOTION_HOLD_MS: 1200,
   MOVEMENT_THRESHOLD: 0.015,
   FEATURE_SMOOTHING_ALPHA: 0.35,
-  MIN_RECOGNIZE_INTERVAL_MS: 150,
+  MIN_RECOGNIZE_INTERVAL_MS: 500,
 
   // Phase 6 (UNKNOWN path): how many consecutive "low_confidence" /
   // "low_match" recognition responses in a row before we tell the user we

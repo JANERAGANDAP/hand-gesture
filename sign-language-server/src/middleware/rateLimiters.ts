@@ -28,6 +28,7 @@ export const uploadLimiter = rateLimit({
   ...baseOptions,
   windowMs: 15 * 60_000,
   limit: 30,
+  skip: () => process.env.NODE_ENV !== "production",
 });
 export const generalLimiter = rateLimit({
   ...baseOptions,

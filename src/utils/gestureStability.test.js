@@ -28,6 +28,16 @@ test("stability timer restarts when the predicted gesture changes", () => {
   assert.equal(tracker.accepts("red", 0.9, 900), true);
 });
 
+test("same gesture can be recognized again after the hand is released", () => {
+  const tracker = new GestureStabilityTracker(0.45, 300, 2);
+  assert.equal(tracker.accepts("hello", 0.9, 0), false);
+  assert.equal(tracker.accepts("hello", 0.9, 300), true);
+  assert.equal(tracker.accepts("hello", 0.9, 600), false);
+  tracker.reset();
+  assert.equal(tracker.accepts("hello", 0.9, 900), false);
+  assert.equal(tracker.accepts("hello", 0.9, 1200), true);
+});
+
 test("same spoken output observes cooldown while a changed output speaks immediately", () => {
   const previous = { text: "hello", targetLanguage: "Tagalog", spokenAt: 1000 };
   assert.equal(

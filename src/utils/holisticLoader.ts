@@ -1,6 +1,6 @@
 // src/utils/holisticLoader.ts
-// Load the legacy Holistic runtime only on admin recording pages. Loading it
-// globally alongside tasks-vision can replace Emscripten runtime settings.
+// Load the legacy Holistic runtime only where needed. Loading it globally
+// alongside tasks-vision can replace Emscripten runtime settings.
 
 export const MEDIAPIPE_CDN =
   "https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629/";
